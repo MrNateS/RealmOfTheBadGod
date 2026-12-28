@@ -1,6 +1,6 @@
 {
   "name": "domain-of-the-rad-deity",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "private": true,
   "description": "A co-op bullet-hell MMO with permanent death, played in the browser.",
   "license": "GPL-3.0-only",

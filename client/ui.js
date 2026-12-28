@@ -160,7 +160,7 @@ export class UI {
   hideMenu() { $('#screen').replaceChildren(); $('#hud').hidden = false; }
   sheet(...kids) { $('#hud').hidden = true; $('#tip').hidden = true; this.toggleMap(false); $('#screen').replaceChildren(el('div', { className: 'sheet' }, ...kids)); }
   lobby(m) {
-    const kids = [el('h1', { textContent: 'Domain of the Rad Deity' }), el('p', { textContent: 'Fight across the island with everyone who is online. Free the beacons, break his champions, then drag him out of his castle. Death is permanent, but your vault is not lost.' })];
+    const kids = [el('h1', { textContent: 'Domain of the Rad Deity' }), el('p', { textContent: 'Fight across the island with everyone online. Free the beacons, break his champions, then drag him out of his castle. Death is permanent, but your vault is safe.' })];
     if (m.error) kids.push(el('p', { className: 'bad', textContent: m.error }));
     if (!m.name) {
       const i = el('input', { maxLength: 12, placeholder: 'Your name', ariaLabel: 'Your name' }), go = () => this.send({ t: 'name', name: i.value.trim() });
@@ -169,7 +169,7 @@ export class UI {
     }
     const small = (cards) => el('div', { className: 'cards small' }, ...cards), all = Object.entries(CLASSES), open = all.filter(([k]) => unlocked(k, m.reach)), shut = all.filter(([k]) => !unlocked(k, m.reach));
     const card = ([k, c]) => { const ok = unlocked(k, m.reach), n = starsFor(m.best?.[k]); return el('button', { className: 'card', disabled: !ok, onclick: () => this.send({ t: 'create', cls: k }) }, el('img', { src: icon(k), alt: '' }), el('span', {}, el('b', { textContent: `${c.name}${n ? ` ${'★'.repeat(n)}` : ''}` }), ok ? c.blurb : `Reach level ${c.needs[1]} with a ${CLASSES[c.needs[0]].name.toLowerCase()}`)); };
-    // One part shows at a time, so the menu fits on a screen.
+    // One part shows at a time, but the window is always sized for the largest, so nothing scrolls or jumps.
     const tabs = {
       Play: () => [
         ...(m.chars.length ? [el('h2', { textContent: 'Your characters' }), el('div', { className: 'cards' }, ...m.chars.map((c) => el('button', { className: 'card', onclick: () => this.send({ t: 'play', id: c.id }) }, el('img', { src: icon(c.cls), alt: '' }), el('span', {}, el('b', { textContent: `Play ${CLASSES[c.cls].name.toLowerCase()}` }), `Level ${c.level}`))))] : []),
@@ -178,10 +178,10 @@ export class UI {
       Controls: () => [el('ul', { className: 'keys' }, ...CONTROLS.map(([a, b]) => el('li', {}, el('kbd', { textContent: a }), el('span', { textContent: b }))))],
       Legends: () => [m.legends.length ? el('ol', {}, ...m.legends.map((l) => el('li', { textContent: `${l.name}, ${CLASSES[l.cls]?.name.toLowerCase()}: ${l.fame} fame, killed by ${l.killer}` }))) : el('p', { textContent: 'Nobody yet. Earn fame past level 20, then die memorably.' })],
     };
-    const body = el('div', { className: 'page' }), bar = el('nav', { className: 'tabs', ariaLabel: 'Menu' });
-    const show = (name) => { body.replaceChildren(...tabs[name]()); body.scrollTop = 0; for (const b of bar.children) { b.classList.toggle('on', b.dataset.tab === name); b.ariaCurrent = b.dataset.tab === name ? 'page' : null; } };
-    for (const name of Object.keys(tabs)) if (tabs[name]) { const b = el('button', { textContent: name, onclick: () => show(name) }); b.dataset.tab = name; bar.append(b); }
-    kids.push(bar, body, el('footer', {}, el('span', { textContent: `Playing as ${m.name}. ${m.fame} fame, ${countStars(m.best)} stars. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 2.3.` }), el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })));
+    const body = el('div', { className: 'pages' }), bar = el('nav', { className: 'tabs', ariaLabel: 'Menu' });
+    const show = (name) => { for (const x of [...bar.children, ...body.children]) x.classList.toggle('on', x.dataset.tab === name); for (const b of bar.children) b.ariaCurrent = b.dataset.tab === name ? 'page' : null; };
+    for (const name of Object.keys(tabs)) if (tabs[name]) { const b = el('button', { textContent: name, onclick: () => show(name) }), page = el('section', { className: 'page' }, ...tabs[name]()); b.dataset.tab = page.dataset.tab = name; bar.append(b); body.append(page); }
+    kids.push(bar, body, el('footer', {}, el('span', { textContent: `Playing as ${m.name}. ${m.fame} fame, ${countStars(m.best)} stars. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 2.3.1.` }), el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })));
     show('Play'); this.sheet(...kids);
   }
   death(m, back) {
