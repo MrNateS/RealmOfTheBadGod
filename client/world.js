@@ -18,7 +18,7 @@ export class ClientWorld {
     this.stats = stats; this.onEvent = onEvent; this.hp = this.mp = 0; this.fx = 0;
     this.clock = null; this.t = msg.now; this.nextShot = 0; this.pending = []; this.sentAt = 0; this.w = new Writer(64);
     this.moving = false; this.face = 1; this.walk = 0; this.firedAt = -1e9;
-    this.dashAt = -1e9; this.dashDir = [0, 0]; this.trail = [];
+    this.dashes = DASH.max; this.dashAt = 0; this.dashDir = [0, 0]; this.trail = [];
   }
   get playing() { return this.clock !== null; }
 
@@ -31,12 +31,20 @@ export class ClientWorld {
     for (const id of f.leave) this.ents.delete(id);
     for (const e of f.enter) {
       const old = this.ents.get(e.id);
-      const n = old && old.kind === e.kind && old.type === e.type ? Object.assign(old, e, { path: old.path }) : Object.assign(e, { path: [], walk: Math.random() * 9, face: 1, fire: 255, nextShot: 0, flash: 0 });
+      const n = old && old.kind === e.kind && old.type === e.type ? Object.assign(old, e, { path: old.path }) : Object.assign(e, { path: [], walk: Math.random() * 9, face: 1, fire: 255, nextShot: 0, flash: 0, lag: SMOOTH });
+      n.nx = e.x; n.ny = e.y;   // the exact last known spot, which short steps build on
       n.path.push({ t: f.time, x: e.x, y: e.y });
       if (e.kind === KIND.ENEMY) n.def = ENEMIES[e.type];
       this.ents.set(e.id, n);
     }
-    for (const m of f.move) { const e = this.ents.get(m.id); if (e) { const l = e.path.at(-1); if (l && f.time - l.t > 250) e.path.push({ t: f.time - 100, x: l.x, y: l.y }); e.path.push({ t: f.time, x: m.x, y: m.y }); } }
+    const go = (e, x, y) => {
+      const l = e.path.at(-1), gap = f.time - (l?.t ?? 0); e.nx = x; e.ny = y;
+      if (l && gap > 450) e.path.push({ t: f.time - 200, x: l.x, y: l.y });   // it was standing still until just now
+      else if (l) e.gap = gap;
+      e.path.push({ t: f.time, x, y });
+    };
+    for (const m of f.move) { const e = this.ents.get(m.id); if (e) go(e, m.x, m.y); }
+    for (const m of f.nudge) { const e = this.ents.get(m.id); if (e) go(e, e.nx + m.dx, e.ny + m.dy); }
     for (const m of f.hp) { const e = this.ents.get(m.id); if (e) e.hp = m.hp; }
     for (const m of f.effect) { const e = this.ents.get(m.id); if (e) e.fx = m.fx; }
     for (const m of f.fire) { const e = this.ents.get(m.id); if (e) e.fire = m.angle; }
@@ -69,10 +77,11 @@ export class ClientWorld {
     for (let i = 0; i < it.shot.n; i++) this.addShot(it.shot, x, y, angle, i, t, look[0], mine ? look[1] : '#9fb4c8', true);
   }
 
-  /** How ready the dash is, 0 to 1. */
-  dashReady(now) { return Math.min(1, (now - this.dashAt) / DASH.wait); }
+  /** Dash charges ready, counting the one coming back: 0 to 2. */
+  dashReady(now) { return Math.min(DASH.max, this.dashes + (now - this.dashAt) / DASH.wait); }
   dash(now, dx, dy) {
-    if (!this.playing || this.dashReady(now) < 1 || this.fx & FX.PARALYZED) return false;
+    if (!this.playing || this.dashReady(now) < 1 || this.dashLeft > 0 || this.fx & FX.PARALYZED) return false;
+    this.dashes = this.dashReady(now) - 1;
     const len = Math.hypot(dx, dy) || 1; this.dashDir = [dx / len, dy / len]; this.dashAt = now; this.dashLeft = DASH.tiles; return true;
   }
 
@@ -99,8 +108,9 @@ export class ClientWorld {
       this.pending.push({ t, angle: a }); this.firedAt = now; this.onEvent('shoot', ITEMS[this.stats.weapon].kind);
     }
     this.flash = Math.max(0, (this.flash ?? 0) - dt * 6);
-    const at = t - SMOOTH;
     for (const e of this.ents.values()) {
+      // Things updated less often are drawn a little further behind, so they never stutter.
+      e.lag += (Math.max(SMOOTH, Math.min(430, (e.gap ?? 100) + 25)) - e.lag) * Math.min(1, dt * 2); const at = t - e.lag;
       const p = e.path, ox = e.x, oy = e.y; while (p.length > 2 && p[1].t <= at) p.shift();
       if (p.length > 1) { const f = Math.min(1, Math.max(0, (at - p[0].t) / Math.max(1, p[1].t - p[0].t))); e.x = p[0].x + (p[1].x - p[0].x) * f; e.y = p[0].y + (p[1].y - p[0].y) * f; }
       const moved = Math.hypot(e.x - ox, e.y - oy); e.moving = moved > 0.002 * dt * 60 * 0.1; e.dx = e.x - ox; e.dy = e.y - oy; if (e.moving) e.walk += dt * 9;
@@ -112,14 +122,18 @@ export class ClientWorld {
     }
     this.stepShots(t);
     this.vfx = this.vfx.filter((v) => now - v.at < 700); this.texts = this.texts.filter((v) => now - v.at < 900); this.bombs = this.bombs.filter((b) => t < b.t + b.a.life + 250);
-    if (now - this.sentAt < INPUT_MS) return null;
-    this.sentAt = now - this.sentAt > INPUT_MS * 2 ? now : this.sentAt + INPUT_MS;
+    // Standing still with nothing around needs fewer reports.
+    const quiet = !this.moving && !this.pending.length && !(this.dashLeft > 0) && this.x === this.sentX && this.y === this.sentY && (this.safe || !this.foes);
+    const every = quiet ? INPUT_MS * 4 : INPUT_MS;
+    if (now - this.sentAt < every) return null;
+    this.sentAt = now - this.sentAt > every * 2 ? now : this.sentAt + every; this.sentX = this.x; this.sentY = this.y;
     const shots = this.pending.splice(0, 8);
     return writeInput(this.w, t, this.x, this.y, shots);
   }
   stepShots(t) {
     let n = 0;
     const foes = []; for (const e of this.ents.values()) if (e.kind === KIND.ENEMY) foes.push(e);
+    this.foes = foes.length;
     for (const s of this.shots) {
       const age = t - s.t; if (age > s.life) continue;
       const a = Math.max(0, age), d = s.speed * a / 1000, w = s.wave ? Math.sin(a / 1000 * s.w) * s.wave : 0;

@@ -5,7 +5,7 @@ import { T, P, TILES } from './tiles.js';
 import { BIOMES, DUNGEONS } from './enemies.js';
 
 function blank(w, h) {
-  return { w, h, tiles: new Uint8Array(w * h), props: new Uint8Array(w * h), beacons: [], setpieces: [], rooms: [], portals: [], spawn: { x: w / 2, y: h / 2 } };
+  return { w, h, tiles: new Uint8Array(w * h), props: new Uint8Array(w * h), beacons: [], setpieces: [], roads: [], rooms: [], portals: [], spawn: { x: w / 2, y: h / 2 } };
 }
 const disc = (m, cx, cy, r, fn) => {
   for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(m.h - 1, cy + r); y++)
@@ -89,10 +89,12 @@ function realm(seed) {
   // Roads wander a little between linked beacons and bridge any water.
   [[0, 1], [1, 2], [2, 3], [3, 4], [3, 5], [4, 5]].forEach(([a, b], k) => {
     const A = m.beacons[a], B = m.beacons[b], dx = B.x - A.x, dy = B.y - A.y, len = Math.sqrt(dx * dx + dy * dy);
-    const steps = Math.ceil(len * 2);
+    const steps = Math.ceil(len * 2), road = []; m.roads.push({ a, b, points: road });
     for (let s = 0; s <= steps; s++) {
       const t = s / steps, off = (noise2(t * 5, k * 10, seed + 9) - 0.5) * 60 * t * (1 - t) * 2;
-      disc(m, A.x + dx * t - dy / len * off, A.y + dy * t + dx / len * off, 1.8, (i) => { m.tiles[i] = T.ROAD; m.props[i] = 0; });
+      const rx = A.x + dx * t - dy / len * off, ry = A.y + dy * t + dx / len * off;
+      if (s % 12 === 0 || s === steps) road.push([rx, ry]);
+      disc(m, rx, ry, 1.8, (i) => { m.tiles[i] = T.ROAD; m.props[i] = 0; });
     }
   });
   for (const b of m.beacons) disc(m, b.x, b.y, 5, (i) => { m.tiles[i] = T.ROAD; m.props[i] = 0; });

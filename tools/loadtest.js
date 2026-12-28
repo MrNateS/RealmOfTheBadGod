@@ -27,7 +27,8 @@ class Bot {
   }
   send(m) { if (this.ws.readyState === 1) { const s = JSON.stringify(m); this.tally.up += s.length + 6; this.ws.send(s); } }
   json(m) {
-    if (m.t === 'lobby') { if (!m.name) this.send({ t: 'name', name: `Bot${letters(this.i)}` }); else if (m.chars.length) this.send({ t: 'play', id: m.chars[0].id }); else this.send({ t: 'create', cls: this.cls }); }
+    if (m.t === 'seal?') this.send({ t: 'login', seal: null });
+    else if (m.t === 'lobby') { if (!m.name) this.send({ t: 'name', name: `Bot${letters(this.i)}` }); else if (m.chars.length) this.send({ t: 'play', id: m.chars[0].id }); else this.send({ t: 'create', cls: this.cls }); }
     else if (m.t === 'world') { this.ents.clear(); this.map = mapFor(m.kind, m.seed); this.kind = m.kind; this.x = m.x; this.y = m.y; this.you = m.you; this.off = null; this.goal = null; this.tally.kinds[m.kind] = (this.tally.kinds[m.kind] ?? 0) + 1; }
     else if (m.t === 'stats') this.max = m.max; else if (m.t === 'pos') { this.x = m.x; this.y = m.y; this.tally.fixes++; }
     else if (m.t === 'death') { this.map = null; this.tally.deaths++; this.send({ t: 'lobby' }); }
@@ -35,7 +36,7 @@ class Bot {
   frame(d) {
     const f = readFrame(d), off = f.time - performance.now(); this.off = this.off === null ? off : Math.max(off, this.off);
     if (this.kind !== 'hearth') this.tally.late.push(this.off - off);
-    for (const id of f.leave) this.ents.delete(id); for (const e of f.enter) this.ents.set(e.id, e); for (const m of f.move) { const e = this.ents.get(m.id); if (e) { e.x = m.x; e.y = m.y; } }
+    for (const id of f.leave) this.ents.delete(id); for (const e of f.enter) this.ents.set(e.id, e); for (const m of f.move) { const e = this.ents.get(m.id); if (e) { e.x = m.x; e.y = m.y; } } for (const m of f.nudge) { const e = this.ents.get(m.id); if (e) { e.x += m.dx; e.y += m.dy; } }
   }
   act() {
     if (!this.map || !this.max || this.off === null) return;
@@ -73,7 +74,7 @@ if (!isMainThread) {
 } else {
   const args = process.argv.slice(2), crowd = args.includes('--crowd'), [count = 300, secs = 40, url] = args.filter((a) => !a.startsWith('--')).map((a, i) => (i < 2 ? Number(a) : a));
   const port = Number(process.env.LOAD_PORT) || 3199, db = `/tmp/loadtest-${process.pid}.db`; let server = null;
-  if (!url) { server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.js'], { env: { ...process.env, PORT: port, DB_FILE: db }, stdio: 'inherit' }); await new Promise((r) => setTimeout(r, 1200)); }
+  if (!url) { server = spawn(process.execPath, ['--single-threaded-gc', '--v8-pool-size=1', 'server/index.js'], { env: { ...process.env, PORT: port, DB_FILE: db, AI_PLAYERS: process.env.AI_PLAYERS ?? 0 }, stdio: 'inherit' }); await new Promise((r) => setTimeout(r, 1200)); }
   const target = url ?? `ws://127.0.0.1:${port}/ws`, n = Math.min(3, Math.max(1, availableParallelism() - 1)), per = Math.ceil(count / n);
   const workers = Array.from({ length: n }, (_, k) => new Worker(new URL(import.meta.url), { workerData: { from: k * per, to: Math.min(count, (k + 1) * per), url: target, crowd } }));
   await new Promise((r) => setTimeout(r, per * 25 + (crowd ? 25000 : 15000)));  // everyone joins and walks to a realm
@@ -83,7 +84,7 @@ if (!isMainThread) {
   const res = await Promise.all(workers.map((w) => new Promise((r) => { w.once('message', r); w.postMessage('stop'); })));
   const sum = (k) => res.reduce((a, r) => a + r[k], 0), time = res[0].secs, max = (k) => Math.max(...res.map((r) => r[k] ?? 0));
   console.log(JSON.stringify({ players: count, stillConnected: sum('open'), seconds: Math.round(time), downKBperPlayerPerSec: +(sum('down') / count / time / 1000).toFixed(2), upKBperPlayerPerSec: +(sum('up') / count / time / 1000).toFixed(2),
-    totalMbit: +(sum('down') * 8 / time / 1e6).toFixed(1), frameLatenessMs: { p50: Math.round(max('p50')), p99: Math.round(max('p99')) }, corrections: sum('fixes'), deaths: sum('deaths'), shots: sum('shots'), stepMs: health.stepMs, worlds: health.worlds, realms: health.realms.map((r) => r.players), memoryMB: health.memoryMB }, null, 1));
-  server?.kill('SIGTERM'); for (const x of ['', '-wal', '-shm']) rmSync(db + x, { force: true });
+    packetsPerPlayerPerSec: +(sum('frames') / count / time).toFixed(1), totalMbit: +(sum('down') * 8 / time / 1e6).toFixed(1), frameLatenessMs: { p50: Math.round(max('p50')), p99: Math.round(max('p99')) }, corrections: sum('fixes'), deaths: sum('deaths'), shots: sum('shots'), stepMs: health.stepMs, worlds: health.worlds, realms: health.realms.map((r) => r.players), memoryMB: health.memoryMB }, null, 1));
+  server?.kill('SIGTERM'); for (const x of ['']) rmSync(db + x, { force: true });
   process.exit(0);
 }

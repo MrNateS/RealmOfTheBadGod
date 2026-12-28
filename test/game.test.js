@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generate } from '../shared/mapgen.js';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
 import { CLASSES } from '../shared/stats.js';
 import { PROPS, canStand, isSolid } from '../shared/tiles.js';
 import { ENEMIES, ATTACKS, BIOMES, DUNGEONS } from '../shared/enemies.js';
@@ -48,21 +50,23 @@ test('input survives encoding, and junk is refused', () => {
 });
 
 // A game whose clock the test controls.
-function setup() {
-  const store = new Store(':memory:'); const game = new Game(store); let t = 1000; game.clock = () => t;
+async function setup(opts = {}, ai = 0) {
+  const store = await new Store(opts).open(), game = new Game(store, { ai }); let t = 1000; game.clock = () => t; clearInterval(store.db.timer);
   const run = (ms) => { for (const end = t + ms; t < end;) { t += 50; game.step(); } };
-  const join = (cls, name) => {
-    const ws = { json: [], bin: [], handlers: {}, on(k, f) { this.handlers[k] = f; }, send(d) { typeof d === 'string' ? this.json.push(JSON.parse(d)) : this.bin.push(d); }, close() {}, terminate() {} };
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+  const connect = async (token, seal) => {
+    const ws = { json: [], bin: [], handlers: {}, on(k, f) { this.handlers[k] = f; }, send(d) { typeof d === 'string' ? this.json.push(JSON.parse(d)) : this.bin.push(d); }, close(code) { this.closed = code; }, terminate() {} };
     game.connect(ws);
-    const say = (m) => { ws.handlers.message(Buffer.from(JSON.stringify(m)), false); };
-    say({ t: 'login' }); say({ t: 'name', name }); say({ t: 'create', cls });
-    const c = [...game.byAccount.values()].at(-1);
-    return { ws, say, c, get p() { return c.player; }, last: (k) => ws.json.filter((m) => m.t === k).at(-1) };
+    const say = (m) => { ws.handlers.message(Buffer.from(JSON.stringify(m)), false); }, last = (k) => ws.json.filter((m) => m.t === k).at(-1);
+    say({ t: 'login', token }); await settle(); if (last('seal?')) { say({ t: 'login', token, seal: seal ?? null }); await settle(); }
+    const c = [...game.byAccount.values()].find((x) => x.ws === ws);
+    return { ws, say, c, get p() { return c.player; }, last };
   };
-  return { store, game, run, join, now: () => t };
+  const join = async (cls, name) => { const a = await connect(); a.say({ t: 'name', name }); await settle(); a.say({ t: 'create', cls }); return a; };
+  return { store, game, run, join, connect, settle, now: () => t };
 }
-test('a new player reaches the realm and sees frames', () => {
-  const { game, run, join } = setup(), a = join('wizard', 'Tester');
+test('a new player reaches the realm and sees frames', async () => {
+  const { game, run, join } = await setup(), a = await join('wizard', 'Tester');
   assert.equal(a.last('world').kind, 'hearth');
   run(500);
   const portal = [...a.p.world.portals.values()][0];
@@ -72,37 +76,38 @@ test('a new player reaches the realm and sees frames', () => {
   assert.ok(a.ws.bin.map(readFrame).some((f) => f.enter.some((e) => e.id === a.p.id)));
   assert.ok(game.realms[0].enemies.size > 300);
 });
-test('shots kill, experience is shared, and loot is private', () => {
-  const { game, run, join } = setup(), a = join('wizard', 'Ann'), b = join('priest', 'Bob'), r = game.realms[0];
+test('shots kill, experience is shared, and loot is private', async () => {
+  const { game, run, join } = await setup(), a = await join('wizard', 'Ann'), b = await join('priest', 'Bob'), r = game.realms[0];
   for (const x of [a, b]) x.p.enter(r, r.map.spawn.x, r.map.spawn.y);
   const e = r.spawnEnemy('captain', a.p.x + 3, a.p.y); r.hurtEnemy(e, a.p, 99999);
   assert.ok(e.gone); assert.ok(a.p.xp > 0 && b.p.xp > 0);
   assert.ok([...r.bags.values()].every((bag) => bag.owner === null || bag.owner === a.p.account.id));
   run(200);
 });
-test('death is permanent and the vault survives', () => {
-  const { store, game, join } = setup(), a = join('warrior', 'Doomed'), r = game.realms[0];
+test('death is permanent and the vault survives', async () => {
+  const { store, game, join } = await setup(), a = await join('warrior', 'Doomed'), r = game.realms[0];
   a.p.account.vault[0] = 5; a.p.save(); a.p.enter(r, r.map.spawn.x, r.map.spawn.y); a.p.fameXp = 4000; a.p.safeUntil = 0;
   const acc = a.c.account; a.p.hurt({ dmg: 5000 }, 'a test');
   assert.equal(a.c.player, null); assert.equal(a.last('death').by, 'a test');
-  assert.equal(store.chars(acc).length, 0); assert.equal(store.login(acc.token).vault[0], 5); assert.equal(store.login(acc.token).fame, 10);
+  const saved = await store.login(acc.token); assert.equal(saved.chars.length, 0); assert.equal(saved.vault[0], 5); assert.equal(saved.fame, 10); assert.equal(store.top[0].name, 'Doomed');
 });
-test('speed hacks and wall walking are refused', () => {
-  const { game, run, join } = setup(), a = join('wizard', 'Zoom'), r = game.realms[0];
+test('speed hacks and wall walking are refused', async () => {
+  const { game, run, join } = await setup(), a = await join('wizard', 'Zoom'), r = game.realms[0];
   a.p.enter(r, r.map.spawn.x, r.map.spawn.y); run(100);
   const x = a.p.x; a.p.input({ viewT: game.now, x: x + 30, y: a.p.y, shots: [] });
   assert.equal(a.p.x, x); assert.ok(a.last('pos'));
 });
-test('a dash gives one burst of distance, then has to recharge', () => {
-  const { game, run, join } = setup(), a = join('warrior', 'Dasher'), h = game.hearths[0]; run(100); a.p.enter(h, 24, 32); run(100);
+test('a dash gives a burst of distance, twice, then has to recharge', async () => {
+  const { game, run, join } = await setup(), a = await join('warrior', 'Dasher'), h = game.hearths[0]; run(100); a.p.enter(h, 24, 32); run(100);
   const hop = (d) => { const y = a.p.y; a.p.input({ viewT: game.now, x: a.p.x, y: y - d, shots: [] }); return y - a.p.y; };
   hop(0.5); run(100); assert.equal(hop(3.4), 0, 'too far without a dash');
   run(100); a.say({ t: 'dash' }); assert.ok(hop(3.4) > 3); run(100);
-  a.say({ t: 'dash' }); assert.equal(hop(3.4), 0, 'still recharging');
-  run(2100); hop(0.1); run(100); a.say({ t: 'dash' }); assert.ok(hop(3.4) > 3);
+  a.say({ t: 'dash' }); assert.ok(hop(3.4) > 3, 'second charge'); run(100);
+  const y = a.p.dashes; a.say({ t: 'dash' }); assert.equal(a.p.dashes, y, 'both used');
+  run(2100); hop(0.1); run(100); a.say({ t: 'dash' }); assert.ok(hop(-3.4) < -3);
 });
-test('sentries shoot, clouds burn and slow, and a guard blocks then bursts', () => {
-  const { game, run, join } = setup(), r = game.realms[0], a = join('tinker', 'Ada'), b = join('witch', 'Hex'), c = join('duelist', 'Fen');
+test('sentries shoot, clouds burn and slow, and a guard blocks then bursts', async () => {
+  const { game, run, join } = await setup(), r = game.realms[0], a = await join('tinker', 'Ada'), b = await join('witch', 'Hex'), c = await join('duelist', 'Fen');
   for (const e of [...r.enemies.values()]) r.removeEnt(e);
   const foe = (p) => { p.enter(r, r.map.spawn.x, r.map.spawn.y); run(100); const e = r.spawnEnemy('scarecrow', p.x + 2, p.y); e.hp = e.maxHp = 1e6; return e; };
   const cast = (x, e) => { x.say({ t: 'ability', x: e.x, y: e.y }); };
@@ -112,13 +117,32 @@ test('sentries shoot, clouds burn and slow, and a guard blocks then bursts', () 
   c.p.safeUntil = 0; c.p.hurt({ dmg: 50 }, 'x'); assert.ok(c.p.hp < hp);
   run(12000); assert.equal(r.devices.size, 0);
 });
+test('characters survive a restart, and a sealed browser copy survives losing the database', async () => {
+  const file = joinPath(tmpdir(), `badgod-${process.pid}.jsonl`), secret = 'test', first = await setup({ file, secret }), a = await first.join('witch', 'Keeper');
+  for (let i = 0; i < 40; i++) a.p.gainXp(1e6); a.p.account.vault[3] = 7; a.p.save(); const { token } = a.c.account, seal = first.store.seal(a.c.account), level = a.p.level; assert.ok(level > 1);
+  await first.game.stop(); assert.equal(a.ws.closed, 1012);
+  const again = await setup({ file, secret }), b = await again.connect(token); assert.equal(b.last('lobby').name, 'Keeper'); assert.equal(b.last('lobby').chars[0].level, level); await again.game.stop();
+  await rm(file); const lost = await setup({ secret }), c = await lost.connect(token, seal); assert.equal(c.last('lobby').chars[0].level, level); assert.equal(c.c.account.vault[3], 7);
+  const forged = seal.replace(/^./, (x) => (x === 'e' ? 'f' : 'e')), d = await (await setup({ secret })).connect(token, forged); assert.equal(d.last('lobby').chars.length, 0);
+  const thief = await (await setup({ secret })).connect('0'.repeat(48), seal); assert.equal(thief.last('lobby').chars.length, 0);
+});
+test('AI players fight, level, chat, answer and leave when nobody is around', async () => {
+  const { game, run, join, settle } = await setup({}, 18), a = await join('wizard', 'Human'); void settle;
+  run(60000); assert.equal(game.crowd.active >= 14, true); assert.ok(a.ws.json.some((m) => m.t === 'chat' && m.ai), 'banter');
+  assert.ok([...game.realms[0].players.values()].some((p) => p.ai), 'some went hunting');
+  const before = a.ws.json.length; a.say({ t: 'chat', text: 'hello tansy, where is the foundry?' }); run(12000);
+  assert.ok(a.ws.json.slice(before).some((m) => m.t === 'chat' && m.from === 'Tansy' && /Foundry/.test(m.text)));
+  a.say({ t: 'chat', text: 'marrow follow me', all: true }); run(8000); assert.equal(game.crowd.minds[0].leader, a.p);
+  const xp = game.crowd.minds.reduce((n, m) => n + (m.p?.xp ?? 0) + (m.p?.fameXp ?? 0), 0); assert.ok(xp > 0, 'earned experience');
+  a.ws.handlers.close(); run(200); assert.equal(game.crowd.active, 0);
+});
 test('every enemy, prop and class has art, and every portal leads somewhere', async () => {
   const art = await readFile(new URL('../client/sprites.js', import.meta.url), 'utf8');
   for (const k of [...ENEMIES.map((e) => e.sprite ?? e.key), ...PROPS.filter(Boolean).map((p) => p.sprite), ...Object.keys(CLASSES), ...new Set(ITEMS.map((i) => i.kind))]) assert.match(art, new RegExp(`\\b${k}: '`), k);
   for (const e of ENEMIES) { if (e.portal) assert.ok(DUNGEONS[e.portal[0]], e.key); for (const l of e.loot) if (l.ut) assert.ok(UT[l.ut] >= 0, l.ut); }
 });
-test('items cannot be copied, worn by the wrong class, or pulled from afar', () => {
-  const { game, join } = setup(), a = join('wizard', 'Thief'), p = a.p, sword = ITEMS.find((i) => i.kind === 'sword').id;
+test('items cannot be copied, worn by the wrong class, or pulled from afar', async () => {
+  const { game, join } = await setup(), a = await join('wizard', 'Thief'), p = a.p, sword = ITEMS.find((i) => i.kind === 'sword').id;
   p.inv[0] = sword; p.swap('i0', 'e0'); assert.equal(p.inv[0], sword);
   p.x = 24; p.y = 38; p.swap('i0', 'v0'); assert.equal(p.inv[0], sword);
   p.x = p.world.map.vault.x; p.y = p.world.map.vault.y + 1.5; p.swap('i0', 'v0');
@@ -128,8 +152,8 @@ test('items cannot be copied, worn by the wrong class, or pulled from afar', () 
   const pots = p.hpPots; p.swap('b0'); p.swap('b0'); assert.equal(p.hpPots, pots + 1);
   p.swap('b1'); assert.equal(p.inv[0], sword); assert.equal(p.bag.items[1], null);
 });
-test('a finished realm closes and moves everyone to the castle', () => {
-  const { game, run, join } = setup(), a = join('priest', 'Closer'), r = game.realms[0];
+test('a finished realm closes and moves everyone to the castle', async () => {
+  const { game, run, join } = await setup(), a = await join('priest', 'Closer'), r = game.realms[0];
   a.p.enter(r, r.map.spawn.x, r.map.spawn.y); a.p.max[0] = a.p.hp = 1e9; r.score = 1e9; run(1000);
   assert.ok(r.closing); assert.equal(game.realms.length, 2);
   run(121000); assert.equal(a.p.world.kind, 'castle'); assert.ok(!game.realms.includes(r));

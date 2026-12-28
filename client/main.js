@@ -1,7 +1,7 @@
 import { Renderer } from './render.js';
 import { ClientWorld } from './world.js';
 import { UI, $ } from './ui.js';
-import { KIND, DEVICE, FX, FX_NAMES, VFX, VIEW_R } from '../shared/constants.js';
+import { KIND, DEVICE, DASH, FX, FX_NAMES, VFX, VIEW_R } from '../shared/constants.js';
 import * as sfx from './sound.js';
 import { PORTAL_KEYS } from '../shared/enemies.js';
 import { CLASS_KEYS } from '../shared/stats.js';
@@ -13,21 +13,26 @@ const ui = new UI(send);
 
 // ----------------------------------------------------------------- network ---
 const KEY = 'badgod.token';
-const saved = { get() { try { return localStorage.getItem(KEY); } catch { return null; } }, set(v) { try { localStorage.setItem(KEY, v); } catch { /* private window: play as a new guest each time */ } } };
+const SEAL = 'badgod.save';
+const saved = { get(k = KEY) { try { return localStorage.getItem(k); } catch { return null; } }, set(v, k = KEY) { try { localStorage.setItem(k, v); } catch { /* private window: play as a new guest each time */ } } };
 function connect() {
   ui.notice('Realm of the Bad God', 'Connecting...');
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`); ws.binaryType = 'arraybuffer';
-  ws.onopen = () => send({ t: 'login', token: saved.get() });
+  ws.onopen = () => send({ t: 'login', token: saved.get() ?? undefined });
   ws.onmessage = (e) => { down += e.data.byteLength ?? e.data.length; if (typeof e.data === 'string') receive(JSON.parse(e.data)); else world?.frame(e.data, performance.now()); };
   ws.onclose = (e) => {
     world = null; if (kicked) return;
     if (e.code === 4001) return ui.notice('Playing somewhere else', 'This account was opened in another tab or window.', 'Play here instead', connect);
+    if (e.code === 1011) ui.notice('Saves are not answering', 'Your character is safe. Trying again...');
     if (e.code === 1013) return ui.notice('The game is full', 'Every place is taken right now. Try again in a minute.', 'Try again', connect);
     ui.notice('Connection lost', 'Your character is saved. Trying again...'); setTimeout(connect, 2000 + Math.random() * 3000);
   };
 }
 const on = {
-  lobby(m) { saved.set(m.token); name = m.name; world = null; ui.lobby(m); },
+  // The server asks for the sealed copy only when its database has no record of us.
+  'seal?'() { send({ t: 'login', token: saved.get(), seal: saved.get(SEAL) }); },
+  seal(m) { saved.set(m.s, SEAL); },
+  lobby(m) { saved.set(m.token); if (m.seal) saved.set(m.seal, SEAL); name = m.name; world = null; ui.lobby(m); },
   world(m) {
     world = new ClientWorld(m, stats, onEvent); quest = null;
     if (!world.ok) { kicked = true; ws.close(); return ui.notice('This page is out of date', 'The game was updated. Reload to get the new version.', 'Reload', () => location.reload()); }
@@ -41,7 +46,7 @@ const on = {
   beacon(m) { if (world) world.on[m.i] = true; },
   boss(m) { ui.setBoss(m.b); },
   quest(m) { quest = m.q; },
-  chat(m) { ui.log(m); if (m.id && world) { const e = world.ents.get(m.id); if (e) { e.said = m.text; e.saidAt = performance.now(); } } },
+  chat(m) { ui.log(m, m.from === name); if (m.id && world) { const e = world.ents.get(m.id); if (e) { e.said = m.text; e.saidAt = performance.now(); } } },
   death(m) { world = null; sfx.play('dead'); ui.death(m, () => send({ t: 'lobby' })); },
 };
 function receive(m) { on[m.t]?.(m); }
@@ -55,7 +60,7 @@ function onEvent(kind, n, at) {
 const keys = new Set(); const mouse = { x: innerWidth / 2, y: 0, down: false, skill: false }; let auto = false;
 const typing = () => document.activeElement?.tagName === 'INPUT';
 addEventListener('keydown', (e) => {
-  if (e.target.id === 'say') { if (e.key === 'Enter') { const v = e.target.value.trim(); if (v) send({ t: 'chat', text: v }); e.target.value = ''; e.target.blur(); } else if (e.key === 'Escape') e.target.blur(); return; }
+  if (e.target.id === 'say') { if (e.key === 'Enter') { const v = e.target.value.trim(); if (v) send({ t: 'chat', text: v, all: ui.everyone || undefined }); e.target.value = ''; e.target.blur(); } else if (e.key === 'Escape') e.target.blur(); else if (e.key === 'Tab') { e.preventDefault(); ui.setChannel(!ui.everyone); } return; }
   if (typing() || !world || e.ctrlKey || e.metaKey) return;
   if (e.key === 'Enter') { e.preventDefault(); return $('#say').focus(); }
   if (e.code === 'Space') e.preventDefault();
@@ -110,6 +115,34 @@ function figure(e, sprite, size, now, tint) {
 }
 function label(g, text, x, y, color, size = 13) { g.font = `bold ${size}px "Trebuchet MS", sans-serif`; g.lineWidth = 3; g.strokeStyle = '#17131f'; g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y); }
 
+/** A speech bubble with a little tail, wrapped to a few short lines. */
+function bubble(g, e, x, y, now, placed) {
+  const FONT = '13px "Trebuchet MS", sans-serif', age = now - e.saidAt, left = 3500 + e.said.length * 55 - age;
+  g.font = FONT; g.textAlign = 'left';
+  if (e.wrapped !== e.said) {
+    e.wrapped = e.said; e.lines = ['']; e.wide = 0;
+    for (let word of e.said.split(' ')) {
+      while (word) {   // a single endless word is cut to fit
+        let part = word; while (g.measureText(part).width > 190) part = part.slice(0, -1);
+        const row = e.lines.at(-1), next = row ? `${row} ${part}` : part;
+        if (g.measureText(next).width <= 190) e.lines[e.lines.length - 1] = next; else e.lines.push(part);
+        word = word.slice(part.length);
+      }
+    }
+    for (const l of e.lines) e.wide = Math.max(e.wide, g.measureText(l).width);
+  }
+  const w = Math.round(Math.max(e.wide, 14) + 18), h = e.lines.length * 16 + 11, pop = Math.min(1, age / 130), bx = Math.round(Math.max(6, Math.min(view.w - w - 6, x - w / 2)));
+  let by = Math.round(y - h - 9);
+  for (let i = 0; i < 6; i++) { const hit = placed.find((o) => bx < o.x + o.w + 4 && o.x < bx + w + 4 && by < o.y + o.h + 4 && o.y < by + h + 4); if (!hit) break; by = hit.y - h - 6; }
+  by = Math.max(6, by); placed.push({ x: bx, y: by, w, h });
+  const tail = Math.max(bx + 12, Math.min(bx + w - 12, x));
+  g.save(); g.globalAlpha = Math.min(1, left / 400); g.translate(tail, by + h + 8); g.scale(pop, pop); g.translate(-tail, -by - h - 8);
+  g.beginPath(); g.moveTo(tail - 6, by + h); g.lineTo(tail, by + h + 8); g.lineTo(tail + 6, by + h);
+  g.lineTo(bx + w - 7, by + h); g.arcTo(bx + w, by + h, bx + w, by, 7); g.arcTo(bx + w, by, bx, by, 7); g.arcTo(bx, by, bx, by + h, 7); g.arcTo(bx, by + h, tail, by + h, 7); g.closePath();
+  g.fillStyle = e.ai ? '#e4f2fb' : '#fff8e6'; g.strokeStyle = '#17131f'; g.lineWidth = 2.5; g.stroke(); g.fill();
+  g.fillStyle = '#221d33'; e.lines.forEach((l, i) => g.fillText(l, bx + 9, by + 18 + i * 16)); g.restore(); g.textAlign = 'center';
+}
+
 let last = performance.now(), mapAt = 0, mapBig = 0;
 export function draw(now) {
   const dt = Math.min(0.25, (now - last) / 1000); last = now;
@@ -156,12 +189,14 @@ export function draw(now) {
     if (e.kind === KIND.PORTAL) label(g, e.name, x, y + 16, '#e8d8ff');
     else {
       if (e.hp < 1) health(x, y + 6, e.hp, 26 * (e.def?.size ?? 1), e.kind === KIND.PLAYER ? '#6fdc6a' : '#e85a4a');
-      if (e.kind === KIND.PLAYER) label(g, e.name, x, y + 23, '#ffe9a8', 12);
+      if (e.kind === KIND.PLAYER) { label(g, e.name, x, y + 23, e.ai ? '#bfe3ff' : '#ffe9a8', 12); if (e.ai) label(g, 'AI', x, y + 35, '#8fb6d0', 9); }
       if (e.fx) { const [, y2] = view.project(e.x, e.y, 1.5 * (e.def?.size ?? 1)); status(e.fx, x, y2 - 4); }
     }
   }
-  const me = view.project(W.x, W.y), full = stats.max?.[0] ?? 1, ready = W.dashReady(now); if (ready < 1) { g.fillStyle = '#17131f'; g.fillRect(me[0] - 18, me[1] + 12, 36, 4); g.fillStyle = '#8fdcff'; g.fillRect(me[0] - 17, me[1] + 13, 34 * ready, 2); } health(me[0], me[1] + 6, Math.min(1, W.hp / full), 34, W.hp / full < 0.35 ? '#ff5a3a' : '#6fdc6a'); status(W.fx, me[0], view.project(W.x, W.y, 1.6)[1] - 4);
-  for (const e of [...people, W.ents.get(W.you)]) if (e?.said && now - e.saidAt < 5000) { const p = e.id === W.you ? W : e, [x, y] = view.project(p.x, p.y, 2); label(g, e.said.length > 48 ? `${e.said.slice(0, 47)}…` : e.said, x, y, '#ffffff', 13); }
+  const me = view.project(W.x, W.y), full = stats.max?.[0] ?? 1, ready = W.dashReady(now); if (ready < DASH.max) for (let i = 0; i < DASH.max; i++) { const wide = 34 / DASH.max - 1, x = me[0] - 17 + i * (wide + 2); g.fillStyle = '#17131f'; g.fillRect(x - 1, me[1] + 12, wide + 2, 4); g.fillStyle = ready >= i + 1 ? '#8fdcff' : '#4d7f99'; g.fillRect(x, me[1] + 13, wide * Math.max(0, Math.min(1, ready - i)), 2); } health(me[0], me[1] + 6, Math.min(1, W.hp / full), 34, W.hp / full < 0.35 ? '#ff5a3a' : '#6fdc6a'); status(W.fx, me[0], view.project(W.x, W.y, 1.6)[1] - 4);
+  // Nearest speakers first; a bubble that would cover another moves up above it.
+  const talking = [...people, W.ents.get(W.you)].filter((e) => e?.said && now - e.saidAt < 3500 + e.said.length * 55).map((e) => { const p = e.id === W.you ? W : e; return [e, view.project(p.x, p.y, 1.75)]; }).sort((a, b) => a[1][1] - b[1][1]);
+  const placed = []; for (const [e, [x, y]] of talking.reverse()) bubble(g, e, x, y, now, placed);
   for (const d of W.texts) { const k = (now - d.at) / 900, [x, y] = view.project(d.x, d.y, d.z + k); g.globalAlpha = Math.min(1, 2 - k * 2); label(g, d.text, x, y, d.color, 15); } g.globalAlpha = 1;
   if (quest) {
     const live = W.ents.get(quest.id), qx = live?.x ?? quest.x, qy = live?.y ?? quest.y, dist = Math.hypot(qx - W.x, qy - W.y);

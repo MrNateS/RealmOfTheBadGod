@@ -16,6 +16,7 @@ export class Writer {
     next.set(this.u); this.u = next; this.buf = next.buffer; this.v = new DataView(this.buf);
   }
   u8(n) { this.need(1); this.u[this.p++] = n; }
+  i8(n) { this.need(1); this.v.setInt8(this.p++, n); }
   u16(n) { this.need(2); this.v.setUint16(this.p, n, true); this.p += 2; }
   i16(n) { this.need(2); this.v.setInt16(this.p, Math.max(-32768, Math.min(32767, n)), true); this.p += 2; }
   u32(n) { this.need(4); this.v.setUint32(this.p, n, true); this.p += 4; }
@@ -26,6 +27,7 @@ export class Reader {
   constructor(data) { this.u = data instanceof ArrayBuffer ? new Uint8Array(data) : data; this.v = new DataView(this.u.buffer, this.u.byteOffset, this.u.byteLength); this.p = 0; }
   get left() { return this.u.length - this.p; }
   u8() { return this.v.getUint8(this.p++); }
+  i8() { return this.v.getInt8(this.p++); }
   u16() { const n = this.v.getUint16(this.p, true); this.p += 2; return n; }
   i16() { const n = this.v.getInt16(this.p, true); this.p += 2; return n; }
   u32() { const n = this.v.getUint32(this.p, true); this.p += 4; return n; }
@@ -33,7 +35,7 @@ export class Reader {
 }
 
 // Sections present in a frame.
-export const SEC = { SELF: 1, ENTER: 2, LEAVE: 4, MOVE: 8, HP: 16, FIRE: 32, EFFECT: 64, VOLLEY: 128, DAMAGE: 256, VFX: 512 };
+export const SEC = { SELF: 1, ENTER: 2, LEAVE: 4, MOVE: 8, HP: 16, FIRE: 32, EFFECT: 64, VOLLEY: 128, DAMAGE: 256, VFX: 512, NUDGE: 1024 };
 
 /** Browser → server, ten times a second: where I am, what I saw, what I fired. */
 export function writeInput(w, viewT, x, y, shots) {
@@ -53,24 +55,25 @@ export function readInput(data) {
 
 export function writeEnter(w, e) {
   w.u16(e.id); w.u8(e.kind); w.u8(e.type); w.u16(q(e.x)); w.u16(q(e.y)); w.u8(e.hpByte ?? 255); w.u16(e.fx ?? 0);
-  if (e.kind === KIND.PLAYER) { w.u8(e.level); w.u8(e.weapon); w.u8(e.rateByte); w.str(e.name); }
+  if (e.kind === KIND.PLAYER) { w.u8(e.level | (e.ai ? 128 : 0)); w.u8(e.weapon); w.u8(e.rateByte); w.str(e.name); }
   else if (e.kind === KIND.PORTAL) w.str(e.name);
 }
 
 /** Decode one server frame into plain arrays. */
 export function readFrame(data) {
-  const r = new Reader(data), f = { time: r.u32(), enter: [], leave: [], move: [], hp: [], fire: [], effect: [], volley: [], damage: [], vfx: [], self: null };
+  const r = new Reader(data), f = { time: r.u32(), enter: [], leave: [], move: [], nudge: [], hp: [], fire: [], effect: [], volley: [], damage: [], vfx: [], self: null };
   const mask = r.u16();
   const each = (bit, list, fn) => { if (mask & bit) for (let n = r.u8(); n > 0; n--) list.push(fn()); };
   if (mask & SEC.SELF) f.self = { hp: r.u16(), mp: r.u16(), fx: r.u16() };
   each(SEC.ENTER, f.enter, () => {
     const e = { id: r.u16(), kind: r.u8(), type: r.u8(), x: r.u16() / POS, y: r.u16() / POS, hp: r.u8() / 255, fx: r.u16() };
-    if (e.kind === KIND.PLAYER) { e.level = r.u8(); e.weapon = r.u8(); e.rate = r.u8() / 20; e.name = r.str(); }
+    if (e.kind === KIND.PLAYER) { e.level = r.u8(); e.ai = e.level > 127; e.level &= 127; e.weapon = r.u8(); e.rate = r.u8() / 20; e.name = r.str(); }
     else if (e.kind === KIND.PORTAL) e.name = r.str();
     return e;
   });
   each(SEC.LEAVE, f.leave, () => r.u16());
   each(SEC.MOVE, f.move, () => ({ id: r.u16(), x: r.u16() / POS, y: r.u16() / POS }));
+  each(SEC.NUDGE, f.nudge, () => ({ id: r.u16(), dx: r.i8() / POS, dy: r.i8() / POS }));
   each(SEC.HP, f.hp, () => ({ id: r.u16(), hp: r.u8() / 255 }));
   each(SEC.FIRE, f.fire, () => ({ id: r.u16(), angle: r.u8() }));
   each(SEC.EFFECT, f.effect, () => ({ id: r.u16(), fx: r.u16() }));

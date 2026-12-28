@@ -20,9 +20,22 @@ You start in the Hearth, a safe hub with your vault. A portal leads to a realm: 
 - The server sends a map's seed, and the browser builds the same map from it.
 - An enemy volley is one 8-byte message, however many shots it has. The browser animates them.
 - Players only hear about things within 28 tiles, less often the further away they are.
+- Positions are sent as two-byte steps, and players with nothing dangerous near them get half as many updates.
+- The page is compressed once at start, and returning visitors download nothing if it has not changed.
+- With nobody connected the server only ticks over once a second.
 - All art is drawn from text at startup, so there are no image downloads.
 
 The server decides every hit, kill and item. The browser only reports movement, aim and requests.
+
+## AI players
+
+Up to 18 computer-controlled players share the world, and are marked "AI" by their names and in chat. Each has its own personality: some help, some hunt alone, some only talk in the Hearth. They move, shoot, loot, level and die by the same rules as everyone else. They are only there while a person is online, and make room as more people join. Their chat is written lines and simple keyword matching (`server/talk.js`), with no outside service.
+
+## Saves
+
+The game keeps its accounts in memory and writes changes in batches (`server/db.js`), to Postgres when `DATABASE_URL` is set and otherwise to one local file. Each browser also keeps a signed copy of its own account. If the database is ever lost, the game restores the account from that copy; the signature stops anyone from editing it.
+
+`render.yaml` describes the hosting: one free web service and one free Postgres database. **Render deletes free databases about 30 days after they are created**, so replace it or upgrade before then. Keep `SAVE_SECRET` the same, or signed copies stop working.
 
 ## Load test
 
@@ -34,7 +47,10 @@ The server decides every hit, kill and item. The browser only reports movement, 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | 3000 | Port to listen on |
-| `DB_FILE` | `data/game.db` | Where accounts and characters are saved. Keep this on a disk that survives restarts |
+| `DATABASE_URL` | | Postgres address for saves |
+| `DB_FILE` | `data/saves.jsonl` | Save file used when there is no `DATABASE_URL` |
+| `SAVE_SECRET` | | Signs the copies kept in browsers |
+| `AI_PLAYERS` | 18 | Most AI players at once, 0 for none |
 | `MAX_CLIENTS` | 700 | Connections allowed at once |
 | `REALM_GOAL` | 4000 | Score needed to close a realm |
 | `NODE_ENV` | | Set to `production` to keep page files in memory |

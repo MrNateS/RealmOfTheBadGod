@@ -1,3 +1,3 @@
 import { build, context } from 'esbuild';
-const opts = { entryPoints: ['client/main.js'], bundle: true, format: 'esm', minify: true, sourcemap: true, target: 'es2022', outfile: 'client/public/bundle.js', logLevel: 'info' };
+const opts = { entryPoints: ['client/main.js'], bundle: true, format: 'esm', minify: true, sourcemap: process.env.NODE_ENV !== 'production', legalComments: 'none', target: 'es2022', outfile: 'client/public/bundle.js', logLevel: 'info' };
 if (process.argv.includes('--watch')) await (await context(opts)).watch(); else await build(opts);

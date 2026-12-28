@@ -1,69 +1,68 @@
-// Accounts and characters, in one SQLite file. Players are guests identified by a
-// random token kept in their browser; only its hash is stored.
-import { DatabaseSync } from 'node:sqlite';
-import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+// Accounts and characters. Players are guests identified by a random token kept in their
+// browser; only its hash is stored. An account and its characters are one document, so an
+// item can never be saved in two places.
+//
+// The browser also keeps a sealed copy of the account. It is signed, so it cannot be edited,
+// and it is only accepted when the database has no record at all (for example after a free
+// database expired).
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { Database } from './db.js';
 import { CHAR_SLOTS, VAULT_SIZE } from '../shared/constants.js';
 
-const hash = (t) => createHash('sha256').update(t).digest('hex');
+const hash = (t) => createHash('sha256').update(t).digest('base64url').slice(0, 32);
+const validToken = (t) => typeof t === 'string' && /^[0-9a-f]{48}$/.test(t);
 
 export class Store {
-  constructor(file) {
-    if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
-    this.db = new DatabaseSync(file);
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
-      CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY, token TEXT UNIQUE NOT NULL, name TEXT UNIQUE COLLATE NOCASE, fame INTEGER NOT NULL DEFAULT 0, vault TEXT NOT NULL, created INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS chars(id INTEGER PRIMARY KEY, account INTEGER NOT NULL REFERENCES accounts(id), cls TEXT NOT NULL, data TEXT NOT NULL, dead INTEGER NOT NULL DEFAULT 0, killer TEXT, fame INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
-      CREATE INDEX IF NOT EXISTS chars_by_account ON chars(account, dead);`);
-    const p = (s) => this.db.prepare(s);
-    this.q = {
-      byToken: p('SELECT * FROM accounts WHERE token=?'),
-      add: p('INSERT INTO accounts(token,vault,created) VALUES(?,?,?)'),
-      name: p('UPDATE accounts SET name=? WHERE id=?'),
-      vault: p('UPDATE accounts SET vault=? WHERE id=?'),
-      fame: p('UPDATE accounts SET fame=fame+? WHERE id=?'),
-      chars: p('SELECT * FROM chars WHERE account=? AND dead=0 ORDER BY id'),
-      addChar: p('INSERT INTO chars(account,cls,data,created) VALUES(?,?,?,?)'),
-      saveChar: p('UPDATE chars SET data=? WHERE id=? AND dead=0'),
-      kill: p('UPDATE chars SET dead=1, killer=?, fame=?, data=? WHERE id=? AND dead=0'),
-      top: p('SELECT a.name, c.cls, c.fame, c.killer FROM chars c JOIN accounts a ON a.id=c.account WHERE c.dead=1 AND c.fame>0 ORDER BY c.fame DESC LIMIT 10'),
-    };
+  constructor(opts = {}) { this.db = new Database(opts); this.secret = opts.secret; this.top = []; }
+  async open() { await this.db.open(); this.top = (await this.db.get('legends').catch(() => null))?.list ?? []; return this; }
+
+  sign(body) { return createHmac('sha256', this.secret).update(body).digest('base64url'); }
+  seal(a) { if (!this.secret) return null; const body = Buffer.from(JSON.stringify({ k: a.id, d: this.doc(a) })).toString('base64url'); return `${body}.${this.sign(body)}`; }
+  unseal(id, text) {
+    if (!this.secret || typeof text !== 'string') return null;
+    const [body, sig] = text.split('.'); if (!sig) return null;
+    const want = Buffer.from(this.sign(body)), got = Buffer.from(sig);
+    if (want.length !== got.length || !timingSafeEqual(want, got)) return null;
+    try { const o = JSON.parse(Buffer.from(body, 'base64url').toString()); return o.k === id ? o.d : null; } catch { return null; }
   }
-  tx(fn) {
-    this.db.exec('BEGIN');
-    try { const r = fn(); this.db.exec('COMMIT'); return r; } catch (e) { this.db.exec('ROLLBACK'); throw e; }
-  }
-  login(token) {
-    let row = typeof token === 'string' && token.length === 48 ? this.q.byToken.get(hash(token)) : null;
-    if (!row) {
-      token = randomBytes(24).toString('hex');
-      this.q.add.run(hash(token), JSON.stringify(Array(VAULT_SIZE).fill(null)), Date.now());
-      row = this.q.byToken.get(hash(token));
+
+  doc(a) { return { v: a.v, name: a.name, fame: a.fame, vault: a.vault, next: a.next, chars: a.chars }; }
+  put(a) { a.v++; this.db.put(`a:${a.id}`, structuredClone(this.doc(a))); }
+
+  /** Returns the account, or 'ask' when the browser should send its sealed copy first. */
+  async login(token, sealed) {
+    const known = validToken(token); if (!known) token = randomBytes(24).toString('hex');
+    const id = hash(token); let doc = null, restored = false;
+    if (known) {
+      let down = false;
+      try { doc = await this.db.get(`a:${id}`); } catch (err) { console.error('login lookup failed:', err.message); down = true; }
+      if (!doc) {
+        if (sealed === undefined && this.secret) return 'ask';
+        doc = this.unseal(id, sealed); restored = !!doc && !down;
+        if (!doc && down) throw new Error('saves are unavailable');
+        if (doc?.name && !down && !(await this.own(doc.name, id))) doc.name = null;
+      }
     }
-    return { id: row.id, token, name: row.name, fame: row.fame, vault: JSON.parse(row.vault) };
+    const a = { id, token, v: 0, name: null, fame: 0, vault: Array(VAULT_SIZE).fill(null), next: 1, chars: [], ...doc };
+    if (restored) this.put(a);
+    return a;
   }
+  async own(name, id) { const key = `n:${name.toLowerCase()}`; return (await this.db.claim(key, { id })) || (await this.db.get(key))?.id === id; }
   /** False when the name is taken. */
-  setName(account, name) {
-    try { this.q.name.run(name, account.id); account.name = name; return true; } catch { return false; }
+  async setName(a, name) { if (!(await this.own(name, a.id))) return false; a.name = name; this.put(a); return true; }
+
+  createChar(a, cls, data) {
+    if (a.chars.length >= CHAR_SLOTS) return null;
+    const c = { id: a.next++, cls, ...data }; a.chars.push(c); this.put(a); return c.id;
   }
-  chars(account) { return this.q.chars.all(account.id).map((c) => ({ id: c.id, cls: c.cls, ...JSON.parse(c.data) })); }
-  createChar(account, cls, data) {
-    if (this.q.chars.all(account.id).length >= CHAR_SLOTS) return null;
-    return Number(this.q.addChar.run(account.id, cls, JSON.stringify(data), Date.now()).lastInsertRowid);
+  save(a, charId, data) { const c = a.chars.find((x) => x.id === charId); if (c) Object.assign(c, data); this.put(a); }
+  bury(a, charId, killer, fame) {
+    const c = a.chars.find((x) => x.id === charId); a.chars = a.chars.filter((x) => x !== c); a.fame += fame; this.put(a);
+    if (c && fame > 0) {
+      this.top = [...this.top, { name: a.name, cls: c.cls, fame, killer }].sort((x, y) => y.fame - x.fame).slice(0, 10);
+      this.db.put('legends', { v: Math.floor(Date.now() / 1000), list: this.top });
+    }
   }
-  /** Character and vault are written together so an item can never be in both. */
-  save(account, charId, data) {
-    this.tx(() => { this.q.saveChar.run(JSON.stringify(data), charId); this.q.vault.run(JSON.stringify(account.vault), account.id); });
-  }
-  bury(account, charId, data, killer, fame) {
-    this.tx(() => {
-      this.q.kill.run(killer, fame, JSON.stringify(data), charId);
-      this.q.fame.run(fame, account.id);
-      this.q.vault.run(JSON.stringify(account.vault), account.id);
-    });
-    account.fame += fame;
-  }
-  legends() { return this.q.top.all(); }
-  close() { this.db.close(); }
+  flush() { return this.db.flush(); }
+  close() { return this.db.close(); }
 }

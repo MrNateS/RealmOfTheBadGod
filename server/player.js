@@ -22,14 +22,14 @@ export class Player {
     Object.assign(this, { level, xp, fameXp, pots, equip, inv, hpPots, mpPots });
     this.fx = 0; this.fxUntil = new Map(); this.hits = []; this.known = new Map(); this.seenTick = 0;
     this.refresh(); this.hp = this.max[0]; this.mp = this.max[1];
-    this.savedAt = game.now; this.bag = null; this.bagRev = 0; this.jsonBudget = 40; this.nextAbility = 0; this.tpAt = 0; this.dashAt = 0; this.portalAt = 0;
+    this.savedAt = game.now; this.bag = null; this.bagRev = 0; this.jsonBudget = 40; this.nextAbility = 0; this.tpAt = 0; this.dashes = DASH.max; this.dashAt = 0; this.portalAt = 0;
     this.fireByte = 255; this.firingUntil = 0; this.chatAt = 0;
   }
   data() { const { level, xp, fameXp, pots, equip, inv, hpPots, mpPots } = this; return { level, xp, fameXp, pots, equip, inv, hpPots, mpPots }; }
-  save() { if (!this.dead) this.game.store.save(this.account, this.charId, this.data()); this.savedAt = this.game.now; }
+  save() { this.savedAt = this.game.now; if (this.ai || this.dead) return; this.game.store.save(this.account, this.charId, this.data()); if (this.game.now - (this.sealedAt ?? -1e9) > 60000) this.sendSeal(); }
 
   // ------------------------------------------------------------- network ---
-  send(msg) { this.conn.send(JSON.stringify(msg)); }
+  send(msg) { if (this.ai) return; this.conn.send(JSON.stringify(msg)); }
   sendBinary(b) { this.conn.send(b); }
   congested() {
     const n = this.conn.bufferedAmount ?? 0;
@@ -40,6 +40,8 @@ export class Player {
     const { level, xp, fameXp, base, max } = this;
     this.send({ t: 'stats', cls: this.cls, level, xp, next: xpForLevel(level), fame: Math.floor(fameXp / XP_PER_FAME), account: this.account.fame, base, max });
   }
+  /** A signed copy of the account for the browser to keep, in case the database is ever lost. */
+  sendSeal() { const s = this.game.store.seal(this.account); if (s) { this.sealedAt = this.game.now; this.send({ t: 'seal', s }); } }
   sendInv() { this.send({ t: 'inv', equip: this.equip, inv: this.inv, hpPots: this.hpPots, mpPots: this.mpPots, vault: this.world?.map.vault ? this.account.vault : undefined }); }
 
   // --------------------------------------------------------------- stats ---
@@ -80,7 +82,7 @@ export class Player {
     if (this.world) this.world.removeEnt(this);
     this.gone = false; this.x = x; this.y = y; this.known.clear(); this.hitBy = new Set(); this.hits.length = 0;
     this.sentAt = 0; this.sentSelf = -1; this.bag = null; this.bagRev = 0; this.quest = undefined; this.bossId = 0; this.lastShot = 0; this.guard = null;
-    this.viewT = this.game.now; this.credit = 1; this.safeUntil = this.game.now + PLAYER_GRACE_MS;
+    this.viewT = this.game.now; this.busyUntil = this.game.now + 1500; this.missed = false; this.credit = 1; this.safeUntil = this.game.now + PLAYER_GRACE_MS;
     world.addEnt(this); world.players.set(this.id, this);
     this.send({ t: 'world', kind: world.kind, seed: world.seed, name: world.name, sum: world.map.sum, you: this.id, x, y, now: this.game.now,
       beacons: world.beaconOn, score: world.pct ?? 0, closing: world.closing, safe: world.safe });
@@ -97,7 +99,7 @@ export class Player {
     const x0 = this.x, y0 = this.y, t0 = this.viewT;
     // Allowed distance builds up with time, so bursts after a network hiccup are fine but speed hacks are not.
     const road = TILES[tileAt(w.map, x0, y0)].speed ?? 1, road2 = TILES[tileAt(w.map, m.x, m.y)].speed ?? 1;
-    this.credit = Math.min(now < this.dashAt - DASH.wait + 700 ? 4 + DASH.tiles : 4, this.credit + moveSpeed(this.max[4], this.fx & ~FX.SLOWED) * Math.max(road, road2, 1) * dt / 1000 * 1.1 + 0.02);
+    this.credit = Math.min(now < this.dashAt + 700 ? 4 + DASH.tiles * DASH.max : 4, this.credit + moveSpeed(this.max[4], this.fx & ~FX.SLOWED) * Math.max(road, road2, 1) * dt / 1000 * 1.1 + 0.02);
     const d = Math.sqrt(dist2(m.x, m.y, x0, y0));
     if (d > 0) {
       if (d <= this.credit && canStand(w.map, m.x, m.y)) { this.x = m.x; this.y = m.y; this.credit -= d; w.place(this); }
@@ -173,12 +175,12 @@ export class Player {
   die(by) {
     this.dead = true;
     const fame = Math.floor(this.fameXp / XP_PER_FAME), w = this.world;
-    this.game.store.bury(this.account, this.charId, this.data(), by, fame);
+    if (!this.ai) this.game.store.bury(this.account, this.charId, by, fame);
     w.vfx(VFX.DEATH, this.x, this.y, 1.5);
     w.removeEnt(this);
     w.broadcast({ t: 'chat', kind: 'info', text: `${this.name} died at level ${this.level}, killed by ${by}.` });
     this.send({ t: 'death', by, level: this.level, fame, total: this.account.fame, cls: this.cls, equip: this.equip });
-    this.game.release(this);
+    if (this.ai) this.ai.died(by); else { this.sendSeal(); this.game.release(this); }
   }
 
   // ------------------------------------------------------------- actions ---
@@ -192,8 +194,9 @@ export class Player {
   /** Allow one burst of extra distance. The browser does the moving; input() still checks it. */
   dash() {
     const now = this.game.now;
-    if (now < this.dashAt - 150 || this.fx & FX.PARALYZED) return;   // small allowance for uneven networks
-    this.dashAt = now + DASH.wait; this.credit += DASH.tiles;
+    const have = Math.min(DASH.max, this.dashes + (now - this.dashAt) / DASH.wait);
+    if (have < 0.85 || this.fx & FX.PARALYZED) return false;   // a little under 1, to allow for uneven networks
+    this.dashes = have - 1; this.dashAt = now; this.credit += DASH.tiles; return true;
   }
   ability(x, y) {
     const it = ITEMS[this.equip[1]], now = this.game.now, w = this.world;
@@ -290,12 +293,14 @@ export class Player {
     w.vfx(VFX.TELEPORT, this.x, this.y, 1);
     this.correct();
   }
-  chat(text) {
+  chat(text, all) {
     const now = this.game.now;
     if (typeof text !== 'string' || now < this.chatAt) return;
     text = text.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim().slice(0, 140);
     if (!text) return;
     this.chatAt = now + 700;
-    this.world.broadcast({ t: 'chat', kind: 'player', from: this.name, id: this.id, text });
+    const msg = { t: 'chat', kind: 'player', from: this.name, id: this.id, text, ai: this.ai ? 1 : undefined, all: all ? 1 : undefined };
+    if (all) this.game.broadcast(msg); else this.world.broadcast(msg);
+    if (!this.ai) this.game.crowd?.hear(this, text, all);
   }
 }

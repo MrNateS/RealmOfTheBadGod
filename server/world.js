@@ -11,9 +11,12 @@ const CELL = 8;
 const ACTIVE_R = VIEW_R + 4;                       // enemies further than this from everyone sleep
 const REALM_GOAL = Number(process.env.REALM_GOAL) || 4000;
 const ENEMY_DENSITY = Number(process.env.ENEMY_DENSITY) || 1 / 95;  // enemies per land tile
+const CALM_R = 17;                         // an enemy this close means full update speed
+const WRITER = new Writer(16384);          // reused for every frame
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const snap = (v) => Math.round(v * POS) / POS;
 const STAT_KEYS = ['att', 'def', 'spd', 'dex', 'vit', 'wis'];
+const BIOME_TILE = Object.fromEntries(BIOMES.map((b) => [b.key, T[b.tile]]));
 let volleySeq = 1;
 
 export class World {
@@ -22,7 +25,7 @@ export class World {
     this.map = generate(kind, seed);
     this.ents = new Map(); this.players = new Map(); this.enemies = new Map(); this.portals = new Map(); this.bags = new Map(); this.devices = new Set();
     this.grid = new Map(); this.nextId = 1;
-    this.volleys = []; this.pshots = []; this.newVolleys = []; this.newVfx = [];
+    this.volleys = []; this.pshots = []; this.newVolleys = []; this.newVfx = []; this.oldVolleys = []; this.oldVfx = [];
     this.emptySince = game.now; this.score = 0; this.closing = 0; this.closed = false; this.timers = [];
     this.beaconOn = this.map.beacons.map((b) => b.biome === 0);
     this.wards = 0; this.active = new Set(); this.steps = 0;
@@ -53,12 +56,15 @@ export class World {
     this.players.delete(e.id); this.enemies.delete(e.id); this.portals.delete(e.id); this.bags.delete(e.id); this.active.delete(e); this.devices.delete(e);
     e.gone = true;
   }
-  *near(x, y, r) {
+  /** Everything in the grid cells that touch this circle. Callers check exact distance. */
+  near(x, y, r) {
+    const out = [];
     const x0 = Math.floor((x - r) / CELL), x1 = Math.floor((x + r) / CELL), y0 = Math.floor((y - r) / CELL), y1 = Math.floor((y + r) / CELL);
     for (let j = Math.max(0, y0); j <= y1; j++) for (let i = Math.max(0, x0); i <= x1; i++) {
       const c = this.grid.get((j << 8) | i);
-      if (c) yield* c;
+      if (c) for (const e of c) out.push(e);
     }
+    return out;
   }
   playersNear(x, y, r) {
     const out = [];
@@ -69,7 +75,7 @@ export class World {
   spawnEnemy(key, x, y, extra = {}) {
     const def = E[key];
     const e = { kind: KIND.ENEMY, type: def.id, def, x: snap(x), y: snap(y), hx: x, hy: y, hp: def.hp, maxHp: def.hp, hpByte: 255, fx: 0,
-      cd: [], spin: Math.random() * 6.28, dmg: new Map(), phase: -1, crowd: 1, dir: Math.random() * 6.28, turnAt: 0, spawnAt: 0, kids: 0, invulnUntil: 0, ...extra };
+      cd: [], spin: Math.random() * 6.28, dmg: null, phase: -1, crowd: 1, dir: Math.random() * 6.28, turnAt: 0, spawnAt: 0, kids: 0, invulnUntil: 0, ...extra };
     this.addEnt(e); this.enemies.set(e.id, e);
     if (def.ward) this.wards++;
     if (def.biome) this.count[def.biome] = (this.count[def.biome] ?? 0) + 1;
@@ -134,10 +140,11 @@ export class World {
     this.count = {}; const m = this.map;
     if (this.kind === 'realm') {
       this.land = {};
-      BIOMES.forEach((b) => { this.land[b.key] = []; });
-      const byTile = Object.fromEntries(BIOMES.map((b) => [T[b.tile], b.key]));
-      for (let i = 0; i < m.tiles.length; i++) { const k = byTile[m.tiles[i]]; if (k) this.land[k].push(i); }
-      for (const b of BIOMES) { let guard = 0; while ((this.count[b.key] ?? 0) < this.land[b.key].length * ENEMY_DENSITY && guard++ < 5000) this.spawnGroup(b.key); }
+      // Count the ground of each region. Spawning then picks random tiles until one fits,
+      // which saves keeping a list of every tile on the island.
+      const seen = new Uint32Array(256); for (const t of m.tiles) seen[t]++;
+      for (const b of BIOMES) this.land[b.key] = seen[T[b.tile]];
+      for (const b of BIOMES) { let guard = 0; while ((this.count[b.key] ?? 0) < this.land[b.key] * ENEMY_DENSITY && guard++ < 5000) this.spawnGroup(b.key); }
       m.beacons.forEach((b, i) => { const g = BIOMES[b.biome].guard; if (g) this.spawnEnemy(g, b.x, b.y - 2, { beacon: i }); });
       for (const s of m.setpieces) this.spawnEnemy(s.hero, s.x, s.y, { setpiece: s });
     } else if (DUNGEONS[this.kind]) {
@@ -161,7 +168,10 @@ export class World {
     }
   }
   spawnGroup(biome) {
-    const i = pick(this.land[biome]), x = (i % this.map.w) + 0.5, y = Math.floor(i / this.map.w) + 0.5;
+    const tile = BIOME_TILE[biome], tiles = this.map.tiles; let i = 0, tries = 0;
+    do { i = Math.floor(Math.random() * tiles.length); } while (tiles[i] !== tile && tries++ < 400);
+    if (tiles[i] !== tile) return;
+    const x = (i % this.map.w) + 0.5, y = Math.floor(i / this.map.w) + 0.5;
     if (dist2(x, y, this.map.spawn.x, this.map.spawn.y) < 14 * 14 || this.playersNear(x, y, VIEW_R + 3).length) return;
     const def = pick(BIOME_ENEMIES[biome]);
     const n = def.group[0] + Math.floor(Math.random() * (def.group[1] - def.group[0] + 1));
@@ -201,7 +211,7 @@ export class World {
   }
   stepRealm(now) {
     if (this.closing) { if (now >= this.closing && !this.closed) { this.closed = true; this.game.toCastle(this); } return; }
-    for (const b of BIOMES) if ((this.count[b.key] ?? 0) < this.land[b.key].length * ENEMY_DENSITY) this.spawnGroup(b.key);
+    for (const b of BIOMES) if ((this.count[b.key] ?? 0) < this.land[b.key] * ENEMY_DENSITY) this.spawnGroup(b.key);
     const pct = Math.min(100, Math.floor(this.score / REALM_GOAL * 100));
     if (pct !== this.pct) { this.pct = pct; this.broadcast({ t: 'score', pct, closing: 0 }); }
     if (this.score >= REALM_GOAL) {
@@ -369,7 +379,7 @@ export class World {
     if (e.gone || e.fx & FX.INVULN) return;
     const amt = Math.round(damageTaken(raw, e.def.def, false, e.fx));
     e.hp -= amt; e.hpByte = Math.max(1, Math.round(e.hp / e.maxHp * 255));
-    e.dmg.set(p.account.id, (e.dmg.get(p.account.id) ?? 0) + amt);
+    e.dmg ??= new Map(); e.dmg.set(p.account.id, (e.dmg.get(p.account.id) ?? 0) + amt);
     if (!p.gone && p.world === this) p.hits.push(e.id, amt);
     if (e.hp <= 0) this.killEnemy(e);
   }
@@ -382,7 +392,7 @@ export class World {
     for (const p of this.playersNear(e.x, e.y, SHARE_R)) p.gainXp(def.xp);
     if (def.loot.length) {
       const need = def.role ? e.maxHp * Math.min(0.02, 0.15 / e.crowd) : 1;
-      for (const p of this.players.values()) if ((e.dmg.get(p.account.id) ?? 0) >= need) this.rollLoot(def, p, e.x, e.y);
+      for (const p of this.players.values()) if ((e.dmg?.get(p.account.id) ?? 0) >= need) this.rollLoot(def, p, e.x, e.y);
     }
     if (def.portal && Math.random() < def.portal[1]) this.openDungeon(def.portal[0], e.x, e.y);
     if (def.ward && --this.wards === 0) this.broadcast({ t: 'chat', kind: 'god', from: 'The Bad God', text: 'My wardens. My lovely, expensive wardens. Come in, then.' });
@@ -433,10 +443,17 @@ export class World {
 
   // --------------------------------------------------------------- network ---
   /** Send each player what changed around them. Everything here is a delta against p.known. */
-  sendFrames(now, w = this.writer ??= new Writer()) {
+  sendFrames(now, w = WRITER) {
+    this.sendTick = (this.sendTick ?? 0) + 1;
+    // Events that a calm player's skipped turn would have carried wait one more turn.
+    const volleys = this.oldVolleys.concat(this.newVolleys), effects = this.oldVfx.concat(this.newVfx);
     for (const p of this.players.values()) {
+      if (p.ai) { p.hits.length = 0; continue; }
+      // Nothing dangerous close by: half as many packets. Each one costs more than its contents.
+      const calm = now > p.busyUntil && !p.hits.length;
+      if (calm && (this.sendTick + p.id) & 1) { p.missed = true; continue; }
       if (p.congested()) continue;
-      const known = p.known, enter = [], leave = [], move = [], hp = [], fire = [], eff = [];
+      const known = p.known, enter = [], leave = [], move = [], nudge = [], hp = [], fire = [], eff = [];
       const seen = ++p.seenTick;
       for (const e of this.near(p.x, p.y, VIEW_R + 1)) {
         const d = dist2(e.x, e.y, p.x, p.y);
@@ -450,7 +467,12 @@ export class World {
         }
         k.seen = seen;
         if (e === p || e.kind > KIND.ENEMY) continue;
-        if (k.pos !== pos && (seen + e.id) % (d < NEAR_R * NEAR_R ? 1 : d < FAR_R * FAR_R ? 2 : 4) === 0 && move.length < 250) { k.pos = pos; move.push(e); }
+        if (k.pos !== pos && (seen + e.id) % (d < NEAR_R * NEAR_R ? 1 : d < FAR_R * FAR_R ? 2 : 4) === 0 && move.length < 250) {
+          // A short step fits in two bytes; anything longer sends the full position.
+          const dx = Math.floor(pos / 65536) - Math.floor(k.pos / 65536), dy = pos % 65536 - k.pos % 65536; k.pos = pos;
+          if (dx >= -128 && dx < 128 && dy >= -128 && dy < 128 && nudge.length < 750) nudge.push(e.id, dx, dy); else move.push(e);
+        }
+        if (e.kind === KIND.ENEMY && d < CALM_R * CALM_R) p.busyUntil = now + 1500;
         if (k.hp !== e.hpByte && hp.length < 250) { k.hp = e.hpByte; hp.push(e); }
         if (k.fx !== e.fx && eff.length < 250) { k.fx = e.fx; eff.push(e); }
         if (e.kind === KIND.PLAYER) { const f = now < e.firingUntil ? e.fireByte : 255; if (k.fire !== f && fire.length < 250) { k.fire = f; fire.push(e.id, f); } }
@@ -458,12 +480,13 @@ export class World {
       for (const [id, k] of known) if (k.seen !== seen && leave.length < 250) { known.delete(id); leave.push(id); }
 
       const reach = (VIEW_R + 6) ** 2;
-      const vol = this.newVolleys.filter((v) => dist2(v.x, v.y, p.x, p.y) < reach).slice(0, 250);
-      const vfx = this.newVfx.filter((v) => dist2(v.x, v.y, p.x, p.y) < reach).slice(0, 250);
+      const from = p.missed ? 0 : this.oldVolleys.length, vol = volleys.filter((v, i) => i >= from && dist2(v.x, v.y, p.x, p.y) < reach).slice(0, 250);
+      const from2 = p.missed ? 0 : this.oldVfx.length, vfx = effects.filter((v, i) => i >= from2 && dist2(v.x, v.y, p.x, p.y) < reach).slice(0, 250);
       const self = Math.ceil(p.hp) * 4294967296 + Math.floor(p.mp) * 65536 + p.fx;
+      p.missed = false; if (vol.length) p.busyUntil = now + 1500;
       let mask = 0;
       if (self !== p.sentSelf) mask |= SEC.SELF;
-      if (enter.length) mask |= SEC.ENTER; if (leave.length) mask |= SEC.LEAVE; if (move.length) mask |= SEC.MOVE; if (hp.length) mask |= SEC.HP;
+      if (enter.length) mask |= SEC.ENTER; if (leave.length) mask |= SEC.LEAVE; if (move.length) mask |= SEC.MOVE; if (nudge.length) mask |= SEC.NUDGE; if (hp.length) mask |= SEC.HP;
       if (fire.length) mask |= SEC.FIRE; if (eff.length) mask |= SEC.EFFECT; if (vol.length) mask |= SEC.VOLLEY; if (p.hits.length) mask |= SEC.DAMAGE; if (vfx.length) mask |= SEC.VFX;
       if (!mask && now - p.sentAt < 500) continue;
       p.sentAt = now; p.sentSelf = self;
@@ -473,6 +496,7 @@ export class World {
       if (enter.length) { w.u8(enter.length); for (const e of enter) writeEnter(w, e); }
       if (leave.length) { w.u8(leave.length); for (const id of leave) w.u16(id); }
       if (move.length) { w.u8(move.length); for (const e of move) { w.u16(e.id); w.u16(q(e.x)); w.u16(q(e.y)); } }
+      if (nudge.length) { w.u8(nudge.length / 3); for (let i = 0; i < nudge.length; i += 3) { w.u16(nudge[i]); w.i8(nudge[i + 1]); w.i8(nudge[i + 2]); } }
       if (hp.length) { w.u8(hp.length); for (const e of hp) { w.u16(e.id); w.u8(e.hpByte); } }
       if (fire.length) { w.u8(fire.length / 2); for (let i = 0; i < fire.length; i += 2) { w.u16(fire[i]); w.u8(fire[i + 1]); } }
       if (eff.length) { w.u8(eff.length); for (const e of eff) { w.u16(e.id); w.u16(e.fx); } }
@@ -481,6 +505,6 @@ export class World {
       if (vfx.length) { w.u8(vfx.length); for (const v of vfx) { w.u8(v.type); w.u16(q(v.x)); w.u16(q(v.y)); w.u8(Math.min(255, v.r * 16)); } }
       p.sendBinary(w.done());
     }
-    this.newVolleys.length = 0; this.newVfx.length = 0;
+    this.oldVolleys = this.newVolleys; this.oldVfx = this.newVfx; this.newVolleys = []; this.newVfx = [];
   }
 }

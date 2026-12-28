@@ -1,5 +1,6 @@
 import { World } from './world.js';
 import { Player, newCharacter } from './player.js';
+import { Crowd } from './ai.js';
 import { CLASSES } from '../shared/stats.js';
 import { SIM_MS, SEND_EVERY, REALM_CAP, CHAR_SLOTS } from '../shared/constants.js';
 import { dist2 } from '../shared/util.js';
@@ -10,10 +11,11 @@ const HEARTH_CAP = 70, DUNGEON_CAP = 40, MAX_REALMS = 8;
 const seed = () => Math.floor(Math.random() * 0xffffffff) >>> 0;
 
 export class Game {
-  constructor(store) {
+  constructor(store, { ai = 0 } = {}) {
     this.store = store; this.t0 = performance.now(); this.now = 0; this.steps = 0;
     this.worlds = new Set(); this.hearths = []; this.realms = []; this.byAccount = new Map(); this.tickMs = [];
     this.addHearth(); this.addRealm();
+    this.crowd = ai ? new Crowd(this, ai) : null;
   }
   clock() { return Math.floor(performance.now() - this.t0); }
   start() {
@@ -25,9 +27,11 @@ export class Game {
       if (t - next > 500) next = t;
       this.step();
       this.tickMs.push(performance.now() - t); if (this.tickMs.length > 2400) this.tickMs.splice(0, 1200);
-      next += SIM_MS;
+      // With nobody connected there is nothing to simulate: tick over once a second.
+      next += this.byAccount.size ? SIM_MS : 1000;
       this.timer = setTimeout(loop, Math.max(0, next - performance.now()));
     };
+    this.wake = () => { clearTimeout(this.timer); next = performance.now(); this.timer = setTimeout(loop, 0); };
     loop();
   }
   step() {
@@ -35,6 +39,7 @@ export class Game {
     for (const w of this.worlds) {
       try { w.step(this.now); } catch (err) { console.error(`world ${w.name} step failed`, err); }
     }
+    this.crowd?.step(this.now);
     if (this.steps % SEND_EVERY === 0) for (const w of this.worlds) if (w.players.size) w.sendFrames(this.now);
     if (this.steps % 20 === 0) this.tidy();
   }
@@ -82,7 +87,8 @@ export class Game {
     }
     this.dropRealm(realm);
   }
-  announce(text) { for (const w of this.worlds) w.broadcast({ t: 'chat', kind: 'info', text }); }
+  broadcast(msg) { for (const w of this.worlds) w.broadcast(msg); }
+  announce(text) { this.broadcast({ t: 'chat', kind: 'info', text }); }
   toHearth(p) {
     let n = this.hearths.find((w) => w.players.size < HEARTH_CAP); n ??= this.addHearth();
     p.enter(n, n.map.spawn.x + Math.random() * 3 - 1.5, n.map.spawn.y + Math.random() * 2 - 1); p.save();
@@ -119,8 +125,8 @@ export class Game {
   }
   lobby(c, extra = {}) {
     const a = c.account;
-    c.ws.send(JSON.stringify({ t: 'lobby', token: a.token, name: a.name, fame: a.fame, slots: CHAR_SLOTS, legends: this.store.legends(),
-      chars: this.store.chars(a).map(({ id, cls, level, equip, fameXp }) => ({ id, cls, level, equip, fameXp })), online: this.byAccount.size, ...extra }));
+    c.ws.send(JSON.stringify({ t: 'lobby', token: a.token, name: a.name, fame: a.fame, slots: CHAR_SLOTS, legends: this.store.top,
+      seal: this.store.seal(a) ?? undefined, chars: a.chars.map(({ id, cls, level, equip, fameXp }) => ({ id, cls, level, equip, fameXp })), online: this.byAccount.size, ai: this.crowd?.active ?? 0, ...extra }));
   }
   message(c, m) {
     if (!m || typeof m !== 'object') return;
@@ -129,18 +135,17 @@ export class Game {
     const p = c.player;
     if (m.t === 'login') {
       if (c.account) return;
-      c.account = this.store.login(m.token);
-      const old = this.byAccount.get(c.account.id);
-      if (old) { this.leave(old); old.ws.close(4001, 'Signed in elsewhere'); c.account = this.store.login(c.account.token); }
-      this.byAccount.set(c.account.id, c);
-      return this.lobby(c);
+      return this.login(c, m);
     }
     if (!c.account) return;
     if (!p) {
       if (m.t === 'name') {
         if (c.account.name) return;
         if (typeof m.name !== 'string' || !/^[A-Za-z]{2,12}$/.test(m.name)) return this.lobby(c, { error: 'Use 2 to 12 letters.' });
-        return this.lobby(c, this.store.setName(c.account, m.name) ? {} : { error: 'That name is taken.' });
+        if (c.busy) return; c.busy = true;
+        const taken = { error: 'That name is taken.' };
+        if (this.crowd?.reserved(m.name)) { c.busy = false; return this.lobby(c, taken); }
+        return this.store.setName(c.account, m.name).then((ok) => this.lobby(c, ok ? {} : taken), () => this.lobby(c, { error: 'Could not save the name. Try again.' })).finally(() => { c.busy = false; });
       }
       if (m.t === 'create') {
         if (!c.account.name || !Object.hasOwn(CLASSES, m.cls)) return;
@@ -161,13 +166,25 @@ export class Game {
       case 'enter': return this.enterPortal(p, m.id);
       case 'hearth': if (p.world.kind !== 'hearth') this.toHearth(p); return;
       case 'travel': return p.travel(m.i);
-      case 'chat': return p.chat(m.text);
+      case 'chat': return p.chat(m.text, !!m.all);
       case 'quit': this.quit(c); return this.lobby(c);
     }
   }
+  async login(c, m) {
+    if (c.busy) return; c.busy = true;
+    try {
+      let a = await this.store.login(m.token, m.seal);
+      if (a === 'ask') { c.busy = false; return c.ws.send('{"t":"seal?"}'); }
+      if (c.gone) return;
+      const old = this.byAccount.get(a.id);
+      // The older window holds the newest state, so take it over from there.
+      if (old) { this.leave(old); a = Object.assign(old.account, { token: a.token }); old.ws.close(4001, 'Signed in elsewhere'); }
+      c.account = a; if (!this.byAccount.size) this.wake?.(); this.byAccount.set(a.id, c); this.lobby(c);
+    } catch (err) { console.error('login failed:', err.message); c.ws.close(1011, 'Saves unavailable'); } finally { c.busy = false; }
+  }
   play(c, id) {
     if (!c.account.name) return;
-    const row = this.store.chars(c.account).find((x) => x.id === id);
+    const row = c.account.chars.find((x) => x.id === id);
     if (!row) return;
     c.player = new Player(this, c.ws, c.account, row);
     this.toHearth(c.player);
@@ -175,10 +192,11 @@ export class Game {
   /** Called after death: the connection goes back to choosing a character. */
   release(p) { const c = this.byAccount.get(p.account.id); if (c?.player === p) c.player = null; }
   quit(c) { const p = c.player; if (!p) return; c.player = null; p.save(); p.world.removeEnt(p); }
-  leave(c) { this.quit(c); if (c.account && this.byAccount.get(c.account.id) === c) this.byAccount.delete(c.account.id); }
-  stop() { this.stopped = true; clearTimeout(this.timer); for (const c of [...this.byAccount.values()]) { this.leave(c); c.ws.close(1012, 'Server restarting'); } }
+  leave(c) { c.gone = true; this.quit(c); if (c.account && this.byAccount.get(c.account.id) === c) this.byAccount.delete(c.account.id); }
+  /** Save everyone before letting them go, so they find their newest state wherever they reconnect. */
+  async stop() { this.stopped = true; clearTimeout(this.timer); const all = [...this.byAccount.values()]; for (const c of all) this.leave(c); await this.store.close().catch(() => {}); for (const c of all) c.ws.close(1012, 'Server restarting'); }
   health() {
     const s = [...this.tickMs].sort((a, b) => a - b), at = (f) => +(s[Math.floor(s.length * f)] ?? 0).toFixed(1);
-    return { players: this.byAccount.size, worlds: this.worlds.size, realms: this.realms.map((r) => ({ name: r.name, players: r.players.size, enemies: r.enemies.size, score: r.pct ?? 0 })), stepMs: { median: at(0.5), p95: at(0.95), p99: at(0.99) }, memoryMB: Math.round(process.memoryUsage().rss / 1e6) };
+    return { version: '1.0.0', players: this.byAccount.size, ai: this.crowd?.active ?? 0, savesKept: this.store.db.durable, worlds: this.worlds.size, realms: this.realms.map((r) => ({ name: r.name, players: r.players.size, enemies: r.enemies.size, score: r.pct ?? 0 })), stepMs: { median: at(0.5), p95: at(0.95), p99: at(0.99) }, memoryMB: Math.round(process.memoryUsage().rss / 1e6) };
   }
 }

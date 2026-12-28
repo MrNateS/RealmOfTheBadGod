@@ -17,6 +17,8 @@ export class UI {
     this.hpBar = $('.hp'); this.mpBar = $('.mp'); this.fog = null;
     for (const b of document.querySelectorAll('[data-pot]')) { b.querySelector('img').src = icon(`item${b.dataset.pot === 'hp' ? HP_POT : MP_POT}`); b.onclick = () => send({ t: 'pot', k: b.dataset.pot }); }
     $('#home').onclick = () => send({ t: 'hearth' });
+    for (const b of document.querySelectorAll('#chat [data-all]')) b.onclick = () => { this.setChannel(!!b.dataset.all); $('#say').focus(); };
+    $('#fold').onclick = () => { $('#fold').textContent = $('#chat').classList.toggle('folded') ? '+' : '–'; }; this.setChannel(true);
     $('#mapBtn').onclick = () => this.toggleMap();
     const big = $('#bigMap canvas');
     big.onclick = (e) => {
@@ -82,10 +84,19 @@ export class UI {
   setBoss(b) { $('#boss').hidden = !b; if (!b) return; $('#boss b').textContent = b.shield ? `${b.name} (shielded)` : b.name; $('#boss').classList.toggle('shield', b.shield); bar($('#boss .bar'), b.hp / b.max); }
   setScore(pct, closing, kind) { $('#score').hidden = kind !== 'realm'; bar($('#score'), pct / 100); this.closing = closing; this.kind = kind; if (!closing) $('#scoreText').textContent = kind === 'realm' ? `${pct}% of the way to the Bad God` : kind === 'hearth' ? 'A safe place. Walk to a portal.' : 'Find the boss.'; }
   countdown(t) { if (this.closing) { const s = Math.max(0, Math.ceil((this.closing - t) / 1000)); const x = `The realm closes in ${s} s`; if ($('#scoreText').textContent !== x) $('#scoreText').textContent = x; } }
-  log(m) {
-    const p = el('p', { className: m.kind }); if (m.from) p.append(el('b', { textContent: `${m.from}: ` })); p.append(m.text);
-    const l = $('#log'); l.append(p); while (l.children.length > 40) l.firstChild.remove();
-    setTimeout(() => { p.style.opacity = 0.55; }, 15000);
+  log(m, mine) {
+    const p = el('p', { className: `${m.kind}${m.ai ? ' ai' : ''}${mine ? ' me' : ''}` });
+    if (m.ai) p.append(el('i', { textContent: 'AI', title: 'Played by the computer' }));
+    if (m.from) p.append(el('b', { textContent: m.from }), m.all ? el('small', { textContent: ' to everyone' }) : '', ': ');
+    p.append(m.text);
+    const l = $('#log'), atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 30;
+    l.append(p); while (l.children.length > 120) l.firstChild.remove();
+    if (atEnd || mine) l.scrollTop = l.scrollHeight;   // do not pull someone away from what they are reading
+  }
+  /** Who hears what you type: everyone online, or the people in the same place. */
+  setChannel(all) {
+    this.everyone = all; $('#say').placeholder = all ? 'Enter to talk to everyone' : 'Enter to talk to people nearby';
+    for (const b of document.querySelectorAll('#chat [data-all]')) b.classList.toggle('on', !!b.dataset.all === all);
   }
   prompt(p) { const b = $('#prompt'), id = p?.id ?? 0; if (b.dataset.id === String(id) && b.dataset.n === p?.name) return; b.dataset.id = id; b.dataset.n = p?.name ?? ''; b.hidden = !p; if (p) { b.textContent = `Enter ${p.name} (R)`; b.onclick = () => this.send({ t: 'enter', id }); } }
 
@@ -130,7 +141,7 @@ export class UI {
     const keys = [['W A S D', 'move'], ['Mouse', 'aim, hold to shoot'], ['Space', 'dash'], ['Right click', 'use your skill'], ['R', 'enter a portal'], ['Mouse wheel', 'zoom'], ['N', 'sound on or off'], ['F and V', 'drink a health or magic potion'], ['H', 'escape to the Hearth'], ['Q and E', 'turn the camera'], ['M', 'full map, click beacons to travel'], ['I', 'keep shooting without holding']];
     const help = el('ol', { style: 'list-style:none;padding:0' }, ...keys.map(([a, b]) => el('li', {}, el('kbd', { textContent: a }), ` ${b}`)));
     const top = m.legends.length ? el('ol', {}, ...m.legends.map((l) => el('li', { textContent: `${l.name}, ${CLASSES[l.cls]?.name.toLowerCase()}: ${l.fame} fame, killed by ${l.killer}` }))) : el('p', { textContent: 'Nobody yet. Earn fame past level 20, then die memorably.' });
-    kids.push(el('div', { className: 'cols' }, el('div', {}, el('h2', { textContent: 'Controls' }), help), el('div', {}, el('h2', { textContent: 'Legends' }), top, el('p', { textContent: `Playing as ${m.name}. ${m.fame} fame. ${m.online} online.` }))));
+    kids.push(el('div', { className: 'cols' }, el('div', {}, el('h2', { textContent: 'Controls' }), help), el('div', {}, el('h2', { textContent: 'Legends' }), top, el('p', { textContent: `Playing as ${m.name}. ${m.fame} fame. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 1.0.` }))));
     this.sheet(...kids);
   }
   death(m, back) {
