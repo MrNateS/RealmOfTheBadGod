@@ -57,7 +57,7 @@ export class Player {
     this.max = this.base.slice();
     for (const id of this.equip) for (const [k, v] of Object.entries(ITEMS[id]?.bonus ?? {})) this.max[STATS.indexOf(k)] += v;
     for (const [i, n] of Object.entries(this.account.raise?.[this.cls] ?? {})) this.max[i] += raiseAmount(+i, n);
-    this.weapon = this.equip[0] ?? 255;
+    this.weapon = this.equip[0] ?? 65535;
     this.rateByte = Math.round(attackRate(this.max[5]) * 20);
     if (this.hp > this.max[0]) this.hp = this.max[0];
     if (this.mp > this.max[1]) this.mp = this.max[1];

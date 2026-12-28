@@ -7,7 +7,7 @@ import { atlas, buildAtlas, FRAMES, ATLAS } from './sprites.js';
 // of its own color. Everything that moves is drawn in one instanced call, so hundreds of
 // figures cost about as much as one.
 const MAX = 6000, STRIDE = 16, VIEW = VIEW_R + 2;
-const MAX_WALLS = 3200;
+const MAX_WALLS = 3200, PALETTE = 128;
 const tmp = new THREE.Color();
 const colors = new Map();
 const rgb = (hex) => { let c = colors.get(hex); if (!c) { tmp.set(hex); tmp.convertLinearToSRGB(); colors.set(hex, (c = [tmp.r, tmp.g, tmp.b])); } return c; };
@@ -43,14 +43,14 @@ export class Renderer {
   }
 
   makeGround() {
-    const look = new Uint8Array(32 * 4);
+    const look = new Uint8Array(PALETTE * 4);
     TILES.forEach((t, i) => { const c = rgb(t.color); look.set([c[0] * 255, c[1] * 255, c[2] * 255, t.water ? 255 : t.wall ? 100 : 0], i * 4); });
-    const pal = new THREE.DataTexture(look, 32, 1); pal.needsUpdate = true;
+    const pal = new THREE.DataTexture(look, PALETTE, 1); pal.needsUpdate = true;
     this.ground = new THREE.Mesh(new THREE.PlaneGeometry(VIEW * 2, VIEW * 2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       uniforms: { ...this.uniforms, uTiles: { value: null }, uSize: { value: new THREE.Vector2() }, uPal: { value: pal } },
       vertexShader: 'varying vec2 p; void main(){ vec4 w=modelMatrix*vec4(position,1.); p=w.xz; gl_Position=projectionMatrix*viewMatrix*w; }',
       fragmentShader: `precision highp float; varying vec2 p; uniform sampler2D uTiles,uPal; uniform vec2 uSize,uFocus; uniform float uTime; ${NOISE} ${FADE}
-        vec4 look(vec2 q){ q=clamp(floor(q),vec2(0.),uSize-1.); float id=texture2D(uTiles,(q+.5)/uSize).r*255.; return texture2D(uPal,vec2((id+.5)/32.,.5)); }
+        vec4 look(vec2 q){ q=clamp(floor(q),vec2(0.),uSize-1.); float id=texture2D(uTiles,(q+.5)/uSize).r*255.; return texture2D(uPal,vec2((id+.5)/${PALETTE}.,.5)); }
         void main(){
           vec2 wob=vec2(n2(p*2.3),n2(p*2.3+40.))-.5;
           vec4 a=look(p+wob*.7);

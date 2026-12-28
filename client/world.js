@@ -2,12 +2,16 @@
 import { generate } from '../shared/mapgen.js';
 import { KIND, FX, INPUT_MS, DASH } from '../shared/constants.js';
 import { ENEMIES, ATTACKS, shotAngle } from '../shared/enemies.js';
-import { ITEMS, SPELL_SHOT, SENTRY_SHOT } from '../shared/items.js';
+import { ITEMS, SKILL_SHOTS, CLAWS, INSPIRED_REACH } from '../shared/items.js';
 import { TILES, tileAt, slide, flightTime } from '../shared/tiles.js';
 import { moveSpeed, attackRate } from '../shared/stats.js';
-import { readFrame, Writer, writeInput, packAngle, unpackAngle, SPELL_VOLLEY, SENTRY_VOLLEY } from '../shared/protocol.js';
+import { readFrame, Writer, writeInput, packAngle, unpackAngle, SKILL_VOLLEY } from '../shared/protocol.js';
 
 const LAG = 60;      // show the world slightly late so shots appear at their source
+const LOOK = {    // how each weapon's shots are drawn
+  staff: ['bolt', '#c9a2ff'], wand: ['star', '#fff0a0'], sword: ['slash', '#f2f6ff'], crossbow: ['arrow', '#ffcf8a'], rapier: ['shard', '#ffb3b3'], orb: ['ball', '#b58cff'],
+  bow: ['arrow', '#c8f0a0'], dagger: ['shard', '#d8f0ff'], katana: ['slash', '#ffd0e0'], claws: ['slash', '#ffc890'],
+};
 const SMOOTH = 110;  // others are drawn this far behind, between two known positions
 
 export class ClientWorld {
@@ -61,8 +65,10 @@ export class ClientWorld {
     for (const v of f.vfx) { this.vfx.push({ ...v, at: now }); this.onEvent('vfx', v.type, v); }
   }
   volley(v) {
-    if (v.attack === SENTRY_VOLLEY) { this.addShot(SENTRY_SHOT, v.x, v.y, v.angle, 0, v.t, 'bolt', '#ffd27a', true); this.onEvent('sentry', 0, v); return; }
-    if (v.attack >= SPELL_VOLLEY) { const n = 16; for (let i = 0; i < n; i++) this.addShot({ ...SPELL_SHOT, n }, v.x, v.y, 0, i, v.t, 'star', '#b9f3ff', true); return; }
+    if (v.attack >= SKILL_VOLLEY) {
+      const a = SKILL_SHOTS[v.attack - SKILL_VOLLEY]; if (a.sound) this.onEvent(a.sound, 0, v);
+      for (let i = 0; i < a.n; i++) this.addShot(a, v.x, v.y, v.angle, i, v.t, a.sprite, a.color, true); return;
+    }
     const a = ATTACKS[v.attack];
     if (a.bomb) { this.bombs.push({ a, x: v.x, y: v.y, t: v.t }); return; }
     for (let i = 0; i < a.n; i++) this.addShot(a, v.x, v.y, v.angle, i, v.t, a.sprite, a.color, false);
@@ -71,16 +77,20 @@ export class ClientWorld {
     const g = shotAngle(a, base, i), c = Math.cos(g), s = Math.sin(g);
     this.shots.push({ x, y, g, c, s, t, speed: a.speed, life: flightTime(this.map, x, y, c, s, a.speed, a.life), size: a.size, r: a.size * 0.35, sprite, color, ours, pierce: a.pierce, w: ours ? 13 : 9, wave: ours && i % 2 ? -(a.wave || 0) : a.wave || 0 });
   }
-  weaponShots(item, x, y, angle, t, mine) {
-    const it = ITEMS[item]; if (!it?.shot) return;
-    const look = { staff: ['bolt', '#c9a2ff'], wand: ['star', '#fff0a0'], sword: ['slash', '#f2f6ff'], crossbow: ['arrow', '#ffcf8a'], rapier: ['shard', '#ffb3b3'], orb: ['ball', '#b58cff'] }[it.kind];
-    for (let i = 0; i < it.shot.n; i++) this.addShot(it.shot, x, y, angle, i, t, look[0], mine ? look[1] : '#9fb4c8', true);
+  /** What this person's attack looks like right now, or null when they cannot shoot. */
+  attack(item, fx) {
+    const kind = fx & FX.BEAST ? 'claws' : ITEMS[item]?.shot && ITEMS[item].kind; if (!kind || fx & FX.STUNNED) return null;
+    const shot = kind === 'claws' ? CLAWS : ITEMS[item].shot; return { kind, shot: fx & FX.INSPIRED ? { ...shot, life: shot.life * INSPIRED_REACH } : shot };
+  }
+  weaponShots(a, x, y, angle, t, mine) {
+    const look = LOOK[a.kind];
+    for (let i = 0; i < a.shot.n; i++) this.addShot(a.shot, x, y, angle, i, t, look[0], mine ? look[1] : '#9fb4c8', true);
   }
 
   /** Dash charges ready, counting the one coming back: 0 to 2. */
   dashReady(now) { return Math.min(DASH.max, this.dashes + (now - this.dashAt) / DASH.wait); }
   dash(now, dx, dy) {
-    if (!this.playing || this.dashReady(now) < 1 || this.dashLeft > 0 || this.fx & FX.PARALYZED) return false;
+    if (!this.playing || this.dashReady(now) < 1 || this.dashLeft > 0 || this.fx & (FX.PARALYZED | FX.STASIS)) return false;
     this.dashes = this.dashReady(now) - 1;
     const len = Math.hypot(dx, dy) || 1; this.dashDir = [dx / len, dy / len]; this.dashAt = now; this.dashLeft = DASH.tiles; this.dodgeUntil = this.t + DASH.safe;
     this.sentAt = -1e9; return true;   // report at once, so the server knows where the dash began
@@ -91,7 +101,7 @@ export class ClientWorld {
     if (!this.playing) return null;
     const t = Math.max(this.t, Math.floor(now + this.clock - LAG)); this.t = t;
     const max = this.stats.max ?? [100, 100, 0, 0, 10, 10, 0, 0];
-    let { mx, my } = input; const len = Math.hypot(mx, my); this.moving = len > 0;
+    let { mx, my } = input; if (this.fx & FX.CONFUSED) [mx, my] = [-my, mx]; const len = Math.hypot(mx, my); this.moving = len > 0;
     if (len) {
       const d = moveSpeed(max[4], this.fx) * (TILES[tileAt(this.map, this.x, this.y)].speed ?? 1) * Math.min(dt, 0.1) / len;
       [this.x, this.y] = slide(this.map, this.x, this.y, mx * d, my * d);
@@ -103,10 +113,11 @@ export class ClientWorld {
       [this.x, this.y] = slide(this.map, this.x, this.y, this.dashDir[0] * d, this.dashDir[1] * d);
     }
     if (this.trail.length) this.trail = this.trail.filter((p) => now - p.at < 260);
-    if (input.fire && !this.safe && t >= this.nextShot && this.stats.weapon != null) {
+    const mine = input.fire && !this.safe && t >= this.nextShot ? this.attack(this.stats.weapon, this.fx) : null;
+    if (mine) {
       const gap = 1000 / attackRate(max[5], this.fx); this.nextShot = Math.max(this.nextShot + gap, t);
-      const a = packAngle(input.angle); this.weaponShots(this.stats.weapon, this.x, this.y, unpackAngle(a), t, true);
-      this.pending.push({ t, angle: a }); this.firedAt = now; this.onEvent('shoot', ITEMS[this.stats.weapon].kind);
+      const a = packAngle(input.angle); this.weaponShots(mine, this.x, this.y, unpackAngle(a), t, true);
+      this.pending.push({ t, angle: a }); this.firedAt = now; this.onEvent('shoot', mine.kind);
     }
     this.flash = Math.max(0, (this.flash ?? 0) - dt * 6);
     for (const e of this.ents.values()) {
@@ -118,7 +129,7 @@ export class ClientWorld {
       e.flash = Math.max(0, e.flash - dt * 6);
       // Other players only send where they aim; their shots are drawn from that.
       if (e.kind === KIND.PLAYER && e.fire !== 255 && e.id !== this.you) {
-        if (t >= e.nextShot) { e.nextShot = Math.max(e.nextShot + 1000 / (e.rate * (e.fx & FX.FRENZY ? 1.25 : 1)), t); this.weaponShots(e.weapon, e.x, e.y, e.fire / 256 * Math.PI * 2, t, false); e.firedAt = now; }
+        if (t >= e.nextShot) { e.nextShot = Math.max(e.nextShot + 1000 / (e.rate * (e.fx & FX.FRENZY ? 1.25 : 1)), t); const a = this.attack(e.weapon, e.fx); if (a) { this.weaponShots(a, e.x, e.y, e.fire / 256 * Math.PI * 2, t, false); e.firedAt = now; } }
       }
     }
     this.stepShots(t);

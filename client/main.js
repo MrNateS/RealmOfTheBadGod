@@ -1,16 +1,18 @@
 import { Renderer } from './render.js';
 import { ClientWorld } from './world.js';
 import { UI, $ } from './ui.js';
-import { KIND, DEVICE, DASH, FX, FX_NAMES, VFX, VIEW_R } from '../shared/constants.js';
+import { Panels } from './panels.js';
+import { KIND, DEVICE, DASH, FX, FX_NAMES, FX_GOOD, VFX, VIEW_R } from '../shared/constants.js';
 import * as sfx from './sound.js';
 import * as radio from './radio.js';
-import { PORTAL_KEYS } from '../shared/enemies.js';
+import { PORTAL_KEYS, DUNGEONS } from '../shared/enemies.js';
+import { PETS, starColor } from '../shared/progress.js';
 import { CLASS_KEYS } from '../shared/stats.js';
 
 const view = new Renderer($('#view'), $('#overlay'));
 let ws = null, world = null, stats = {}, name = '', cls = 'wizard', quest = null, kicked = false, down = 0, up = 0;
 const send = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
-const ui = new UI(send);
+const ui = new UI(send), panels = new Panels(ui, send);
 
 // ----------------------------------------------------------------- network ---
 const KEY = 'badgod.token';
@@ -33,14 +35,14 @@ const on = {
   // The server asks for the sealed copy only when its database has no record of us.
   'seal?'() { send({ t: 'login', token: saved.get(), seal: saved.get(SEAL) }); },
   seal(m) { saved.set(m.s, SEAL); },
-  lobby(m) { saved.set(m.token); if (m.seal) saved.set(m.seal, SEAL); name = m.name; world = null; ui.lobby(m); },
+  lobby(m) { panels.reset(); saved.set(m.token); if (m.seal) saved.set(m.seal, SEAL); name = m.name; world = null; ui.lobby(m); },
   world(m) {
     world = new ClientWorld(m, stats, onEvent); quest = null;
     if (!world.ok) { kicked = true; ws.close(); return ui.notice('This page is out of date', 'The game was updated. Reload to get the new version.', 'Reload', () => location.reload()); }
-    sfx.play('warp'); view.setMap(world.map); ui.setWorld(world); ui.setScore(m.score, m.closing, m.kind); ui.setBoss(null); ui.setBag(null); ui.hideMenu();
+    sfx.play('warp'); view.setMap(world.map); ui.setWorld(world); ui.setScore(m.score, m.closing, m.kind); ui.setBoss(null); ui.setBag(null); ui.hideMenu(); panels.moved();
   },
   stats(m) { Object.assign(stats, m); cls = m.cls; ui.setStats(m, name, cls); },
-  inv(m) { stats.weapon = m.equip[0]; stats.equip = m.equip; ui.setInv(m); },
+  inv(m) { stats.weapon = m.equip[0]; stats.equip = m.equip; ui.setInv(m); panels.draw(); },
   bag(m) { if (m.items && !ui.bag) sfx.play('loot'); ui.setBag(m.items); },
   pos(m) { if (world) { world.x = m.x; world.y = m.y; } },
   score(m) { ui.setScore(m.pct, m.closing, 'realm'); },
@@ -48,10 +50,12 @@ const on = {
   boss(m) { ui.setBoss(m.b); },
   quest(m) { quest = m.q; },
   chat(m) { ui.log(m, m.from === name); if (m.id && world) { const e = world.ents.get(m.id); if (e) { e.said = m.text; e.saidAt = performance.now(); } } },
-  death(m) { world = null; sfx.play('dead'); ui.death(m, () => send({ t: 'lobby' })); },
+  me(m) { panels.setMe(m); }, trade(m) { panels.setTrade(m); }, guild(m) { panels.setGuild(m.g); },
+  ask(m) { sfx.play('ask'); panels.ask(m); },
+  death(m) { world = null; panels.reset(); sfx.play('dead'); ui.death(m, () => send({ t: 'lobby' })); },
 };
 function receive(m) { on[m.t]?.(m); }
-const VFX_SOUND = { [VFX.HEAL]: 'heal', [VFX.BUFF]: 'buff', [VFX.TELEPORT]: 'warp', [VFX.LEVEL]: 'level', [VFX.DEATH]: 'pop', [VFX.GUARD]: 'guard' };
+const VFX_SOUND = { [VFX.HEAL]: 'heal', [VFX.BUFF]: 'buff', [VFX.TELEPORT]: 'warp', [VFX.LEVEL]: 'level', [VFX.DEATH]: 'pop', [VFX.GUARD]: 'guard', [VFX.DRAIN]: 'drain', [VFX.STASIS]: 'stasis', [VFX.TRAP]: 'snap', [VFX.HATCH]: 'level' };
 function onEvent(kind, n, at) {
   const near = at && world ? Math.max(0, 1 - Math.hypot(at.x - world.x, at.y - world.y) / 18) : 1;
   if (kind === 'vfx') { if (VFX_SOUND[n]) sfx.play(VFX_SOUND[n], near); } else sfx.play(kind, near, n);
@@ -61,10 +65,12 @@ function onEvent(kind, n, at) {
 const keys = new Set(); const mouse = { x: innerWidth / 2, y: 0, down: false, skill: false }; let auto = false;
 const typing = () => document.activeElement?.matches('input:not([type=range])');
 addEventListener('keydown', (e) => {
-  if (e.target.id === 'say') { if (e.key === 'Enter') { const v = e.target.value.trim(); if (v) send({ t: 'chat', text: v, all: ui.everyone || undefined }); e.target.value = ''; e.target.blur(); } else if (e.key === 'Escape') e.target.blur(); else if (e.key === 'Tab') { e.preventDefault(); ui.setChannel(!ui.everyone); } return; }
+  if (e.target.id === 'say') { if (e.key === 'Enter') { const v = e.target.value.trim(); if (v) send({ t: 'chat', text: v, all: ui.channel === 'all' || undefined, guild: ui.channel === 'guild' || undefined }); e.target.value = ''; e.target.blur(); } else if (e.key === 'Escape') e.target.blur(); else if (e.key === 'Tab') { e.preventDefault(); ui.nextChannel(); } return; }
+  if (typing() && e.key === 'Escape') return document.activeElement.blur();
   if (typing() || !world || e.ctrlKey || e.metaKey) return;
   if (e.key === 'Enter') { e.preventDefault(); return $('#say').focus(); }
   if (e.code === 'Space') e.preventDefault();
+  if (!e.repeat && panels.key(e.code)) return;
   if (!e.repeat) switch (e.code) {
     case 'KeyH': send({ t: 'hearth' }); break;
     case 'KeyF': send({ t: 'pot', k: 'hp' }); break;
@@ -78,7 +84,7 @@ addEventListener('keydown', (e) => {
     case 'KeyZ': view.yaw = 0; break;
     case 'Space': dash(); break;
     case 'KeyR': if (portal) send({ t: 'enter', id: portal.id }); break;
-    case 'Escape': if (!$('#bigMap').hidden) ui.toggleMap(false); else if (world.info.kind === 'hearth') send({ t: 'quit' }); break;
+    case 'Escape': if (panels.open) panels.close(); else if (!$('#bigMap').hidden) ui.toggleMap(false); else if (world.info.kind === 'hearth') send({ t: 'quit' }); break;
   }
   keys.add(e.code);
 });
@@ -110,16 +116,25 @@ function skill() { const now = performance.now(); if (!world || now - skillAt < 
 // ----------------------------------------------------------------- drawing ---
 let portal = null;
 const BAGS = ['bagPlain', 'bagFine', 'bagEssence', 'bagRelic'];
-const PORTAL_TINT = { realm: '#ffffff', hearth: '#ffd98a', grotto: '#c99a6a', glimmer: '#ffb0f0', ossuary: '#9fd8c8', cellar: '#a8d070', foundry: '#ffc070', orchard: '#a0a8ff', castle: '#ff8a7a' };
+const PORTAL_TINT = { realm: '#ffffff', hearth: '#ffd98a', castle: '#ff8a7a', ...Object.fromEntries(Object.entries(DUNGEONS).map(([k, d]) => [k, d.tint])) };
+const VFX_COLOR = { [VFX.HEAL]: '#8ff08a', [VFX.BUFF]: '#ffc04a', [VFX.TELEPORT]: '#8fdcff', [VFX.LEVEL]: '#ffe27a', [VFX.GUARD]: '#dff4ff', [VFX.DEATH]: '#e8e0ff', [VFX.DRAIN]: '#c05a8f', [VFX.STASIS]: '#a0b8ff', [VFX.TRAP]: '#ffb070', [VFX.HATCH]: '#fff0b0' };
+const AREA = new Set([VFX.HEAL, VFX.BUFF, VFX.DRAIN, VFX.STASIS, VFX.TRAP]);   // these show how far they reach
 
 function figure(e, sprite, size, now, tint) {
+  if (e.fx & FX.BEAST) { sprite = 'bear'; size *= 1.3; } if (e.fx & FX.STASIS) tint = '#8fa8e8';
   const moving = e.moving, step = Math.sin(e.walk * 1.6);
   // Face the way it shoots, or else the way it walks on screen.
   const c = Math.cos(view.yaw), s = Math.sin(view.yaw), side = (e.dx ?? 0) * c + (e.dy ?? 0) * s;
   if (now - (e.firedAt ?? -1e9) < 400 && e.aim !== undefined) e.face = Math.cos(e.aim - view.yaw) < 0 ? -1 : 1; else if (Math.abs(side) > 0.001) e.face = side < 0 ? -1 : 1;
   view.shadow(e.x, e.y, size * 0.95);
   const lunge = now - (e.firedAt ?? -1e9) < 120 ? 0.12 * e.face : 0;
-  view.stand(sprite, e.x, e.y, size, { flip: e.face < 0, lean: (moving ? step * 0.07 : 0) - lunge, hop: moving ? Math.abs(step) * 0.1 * size : 0, flash: Math.max(e.flash ?? 0, e.fx & FX.INVULN ? 0.35 : 0), tint });
+  view.stand(sprite, e.x, e.y, size, { flip: e.face < 0, lean: (moving ? step * 0.07 : 0) - lunge, hop: moving ? Math.abs(step) * 0.1 * size : 0, flash: Math.max(e.flash ?? 0, e.fx & FX.INVULN && !(e.fx & FX.STASIS) ? 0.35 : 0), tint, alpha: e.fx & FX.INVISIBLE ? 0.4 : 1 });
+}
+/** Pets are only ever drawn here: each one trots after its owner without the server knowing where it is. */
+function pet(e, kind, now, dt) {
+  if (!kind || !PETS[kind - 1]) return; const p = (e.petAt ??= { x: e.x - 0.8, y: e.y + 0.4, face: 1 }), dx = e.x - p.x, dy = e.y - p.y, d = Math.hypot(dx, dy);
+  if (d > 7) { p.x = e.x - 0.8; p.y = e.y + 0.4; } else if (d > 1) { const f = Math.min(1, dt * 5) * (d - 1) / d; p.x += dx * f; p.y += dy * f; const side = dx * Math.cos(view.yaw) + dy * Math.sin(view.yaw); if (Math.abs(side) > 0.2) p.face = side < 0 ? -1 : 1; }
+  view.shadow(p.x, p.y, 0.5); view.stand(PETS[kind - 1].sprite, p.x, p.y, 0.62, { flip: p.face < 0, hop: d > 1.15 ? Math.abs(Math.sin(now / 90)) * 0.14 : 0, alpha: e.fx & FX.INVISIBLE ? 0.4 : 1 });
 }
 function label(g, text, x, y, color, size = 13) { g.font = `bold ${size}px "Trebuchet MS", sans-serif`; g.lineWidth = 3; g.strokeStyle = '#17131f'; g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y); }
 
@@ -171,33 +186,35 @@ export function draw(now) {
   for (const e of W.ents.values()) {
     if (e.id === W.you) continue;
     if (e.kind === KIND.ENEMY) { figure(e, e.def.sprite ?? e.def.key, e.def.size, now, e.def.tint); people.push(e); }
-    else if (e.kind === KIND.PLAYER) { e.aim = e.fire === 255 ? e.aim : e.fire / 256 * Math.PI * 2; figure(e, CLASS_KEYS[e.type], 1, now); people.push(e); }
+    else if (e.kind === KIND.PLAYER) { e.aim = e.fire === 255 ? e.aim : e.fire / 256 * Math.PI * 2; figure(e, CLASS_KEYS[e.type], 1, now); pet(e, e.pet, now, dt); people.push(e); }
     else if (e.kind === KIND.PORTAL) { const d = (e.x - W.x) ** 2 + (e.y - W.y) ** 2; if (d < nd) { nd = d; near = e; } view.shadow(e.x, e.y, 1.6); view.stand('portal', e.x, e.y, 1.7 + Math.sin(now / 300) * 0.05, { tint: PORTAL_TINT[PORTAL_KEYS[e.type]] }); people.push(e); }
     else if (e.kind === KIND.DEVICE) {
       if (e.type === DEVICE.SENTRY) { view.shadow(e.x, e.y, 0.9); view.stand('sentry', e.x, e.y, 0.95); continue; }
+      if (e.type === DEVICE.TRAP) { view.disc(e.x, e.y, 0.9, '#ffb070', 0.12 + Math.sin(now / 250) * 0.05); view.stand('trap', e.x, e.y, 0.8); continue; }
+      if (e.type === DEVICE.DECOY) { view.shadow(e.x, e.y, 0.95); view.stand(CLASS_KEYS[Math.round(e.hp * 255)] ?? 'trickster', e.x, e.y, 1, { tint: '#e8c8ff', hop: Math.abs(Math.sin(now / 160)) * 0.06 }); continue; }
       const r = e.hp * 255 / 40; view.disc(e.x, e.y, r, '#6a2f8f', 0.28); for (let i = 0; i < 9; i++) { const a = i * 2.4 + now / 1400, d = r * (0.25 + (i % 4) * 0.22); view.disc(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, 0.7 + Math.sin(now / 300 + i) * 0.15, i % 2 ? '#a45fd0' : '#58c070', 0.22); }
     } else { view.shadow(e.x, e.y, 0.7); view.stand(BAGS[e.type], e.x, e.y, 0.7 + (e.type === 3 ? Math.sin(now / 150) * 0.06 : 0)); }
   }
   for (const p of W.trail) view.stand(cls, p.x, p.y, 1, { flip: W.face < 0, tint: '#a8d8ff', alpha: 0.45 * (1 - (now - p.at) / 260) });
-  W.moving = mx || my; figure(W, cls, 1, now);
+  W.moving = mx || my; figure(W, cls, 1, now); pet(W, panels.petByte, now, dt);
   portal = near; ui.prompt(near);
   for (const q of W.shots) view.shot(q.sprite, q.px, q.py, q.size * 1.35, q.sprite === 'star' || q.sprite === 'rockshot' ? now / 120 : q.g, q.color);
   for (const v of W.vfx) {
-    const k = (now - v.at) / 700, col = { [VFX.HEAL]: '#8ff08a', [VFX.BUFF]: '#ffc04a', [VFX.TELEPORT]: '#8fdcff', [VFX.LEVEL]: '#ffe27a', [VFX.GUARD]: '#dff4ff', [VFX.DEATH]: '#e8e0ff' }[v.type] ?? '#ffffff';
-    if (v.type === VFX.HEAL || v.type === VFX.BUFF) view.disc(v.x, v.y, v.r * Math.min(1, k * 2.5), col, 0.3 * (1 - k));
+    const k = (now - v.at) / 700, col = VFX_COLOR[v.type] ?? '#ffffff';
+    if (AREA.has(v.type)) view.disc(v.x, v.y, v.r * Math.min(1, k * 2.5), col, 0.3 * (1 - k));
     const n = v.type === VFX.DEATH ? 9 : 14; for (let i = 0; i < n; i++) { const a = i * 2.4, d = v.r * k * (v.type === VFX.DEATH ? 0.9 : 1) * (0.6 + (i % 3) * 0.25); view.spark(v.x + Math.cos(a) * d, v.y + Math.sin(a) * d, 0.3 + k * (1 + (i % 4) * 0.4), 0.14, col, 1 - k); }
   }
   view.end();
 
   g.setTransform(view.ratio, 0, 0, view.ratio, 0, 0); g.clearRect(0, 0, view.w, view.h); g.textAlign = 'center'; g.lineJoin = 'round';
   const health = (x, y, hp, wide, col) => { g.fillStyle = '#17131f'; g.fillRect(x - wide / 2 - 1, y - 1, wide + 2, 6); g.fillStyle = col; g.fillRect(x - wide / 2, y, wide * hp, 4); };
-  const status = (fx, x, y) => { let i = 0; for (const [bit, n] of Object.entries(FX_NAMES)) if (fx & bit) label(g, n, x, y - 12 * i++, bit < 4 || bit === '1024' ? '#a8f0a0' : '#ffb08a', 10); };
+  const status = (fx, x, y) => { let i = 0; for (const [bit, n] of Object.entries(FX_NAMES)) if (fx & bit) label(g, n, x, y - 12 * i++, bit & FX_GOOD ? '#a8f0a0' : '#ffb08a', 10); };
   for (const e of people) {
     const [x, y] = view.project(e.x, e.y);
     if (e.kind === KIND.PORTAL) label(g, e.name, x, y + 16, '#e8d8ff');
     else {
       if (e.hp < 1) health(x, y + 6, e.hp, 26 * (e.def?.size ?? 1), e.kind === KIND.PLAYER ? '#6fdc6a' : '#e85a4a');
-      if (e.kind === KIND.PLAYER) { label(g, e.name, x, y + 23, e.ai ? '#bfe3ff' : '#ffe9a8', 12); if (e.ai) label(g, 'AI', x, y + 35, '#8fb6d0', 9); }
+      if (e.kind === KIND.PLAYER) { label(g, e.name, x, y + 23, e.ai ? '#bfe3ff' : '#ffe9a8', 12); if (e.ai) label(g, 'AI', x, y + 35, '#8fb6d0', 9); else { if (e.stars) { const wide = g.measureText(e.name).width / 2; label(g, `★${e.stars}`, x + wide + 14, y + 23, starColor(e.stars), 11); } if (e.guild) label(g, e.guild, x, y + 35, '#a8dcb8', 10); } }
       if (e.fx) { const [, y2] = view.project(e.x, e.y, 1.5 * (e.def?.size ?? 1)); status(e.fx, x, y2 - 4); }
     }
   }
@@ -214,13 +231,14 @@ export function draw(now) {
       label(g, `${quest.name}, ${Math.round(dist)} tiles`, x, y + 24, '#ffd0c4', 12);
     }
   }
+  if (W.fx & FX.BLIND) { const v = g.createRadialGradient(me[0], me[1], 40, me[0], me[1], Math.min(view.w, view.h) * 0.3); v.addColorStop(0, 'rgba(12,10,20,0)'); v.addColorStop(1, 'rgba(12,10,20,.94)'); g.fillStyle = v; g.fillRect(0, 0, view.w, view.h); }
   if (stats.max && W.hp / full < 0.35 && W.hp > 0 && !W.safe) { const v = g.createRadialGradient(view.w / 2, view.h / 2, view.h * 0.35, view.w / 2, view.h / 2, view.h * 0.75); v.addColorStop(0, 'rgba(190,30,30,0)'); v.addColorStop(1, `rgba(190,30,30,${0.35 + Math.sin(now / 160) * 0.1})`); g.fillStyle = v; g.fillRect(0, 0, view.w, view.h); }
 
-  ui.vitals(W.hp, W.mp); ui.countdown(t);
+  panels.tick(now); ui.vitals(W.hp, W.mp); ui.countdown(t);
   if (now - mapAt > 100) { mapAt = now; ui.drawMap(false, view.yaw, quest); const v = W.map.vault; ui.setVaultNear(!!v && Math.hypot(v.x - W.x, v.y - W.y) < 2.9); }
   if (!$('#bigMap').hidden && now - mapBig > 400) { mapBig = now; ui.drawMap(true, 0, quest); }
 }
 // Small window for tests and debugging.
-window.game = { draw, get world() { return world; }, get stats() { return stats; }, get traffic() { return { down, up }; }, send, view, mouse, keys, paused: false };
+window.game = { draw, get world() { return world; }, get stats() { return stats; }, get traffic() { return { down, up }; }, send, view, mouse, keys, panels, ui, paused: false };
 function loop(now) { if (!window.game.paused) draw(now); requestAnimationFrame(loop); }
 connect(); requestAnimationFrame(loop);

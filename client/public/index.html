@@ -11,6 +11,9 @@
 <div id="hud" hidden>
   <div id="boss" hidden><b></b><div class="bar"><i></i></div></div>
   <div id="place"><b id="where"></b><div class="bar" id="score"><i></i></div><small id="scoreText"></small></div>
+  <nav id="menu" aria-label="Menus"></nav>
+  <div id="asks" aria-live="polite"></div>
+  <section id="panel" hidden></section>
   <div id="mapBox"><canvas id="map" width="190" height="190"></canvas><button id="mapBtn">Full map (M)</button>
     <section id="radio" aria-label="Radio">
       <button id="radioPrev" aria-label="Previous station" title="Previous station (,)">◀</button>
@@ -19,7 +22,7 @@
       <input id="radioVol" type="range" min="0" max="1" step="0.02" aria-label="Radio volume">
     </section></div>
   <section id="chat" aria-label="Chat">
-    <header><button data-all="1">Everyone</button><button data-all="">Nearby</button><button id="fold" aria-label="Hide chat">–</button></header>
+    <header><button data-ch="all">Everyone</button><button data-ch="near">Nearby</button><button data-ch="guild" hidden>Guild</button><button id="fold" aria-label="Hide chat">–</button></header>
     <div id="log" aria-live="polite"></div>
     <input id="say" maxlength="140" autocomplete="off" aria-label="Chat message">
   </section>

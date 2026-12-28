@@ -1,8 +1,9 @@
 // Panels and menus: plain HTML, updated only when something changes.
 import { ITEMS, HP_POT, MP_POT, canEquip, describe } from '../shared/items.js';
-import { CLASSES, STAT_LABEL } from '../shared/stats.js';
+import { CLASSES, STAT_LABEL, unlocked } from '../shared/stats.js';
 import { TILES } from '../shared/tiles.js';
 import { BIOMES } from '../shared/enemies.js';
+import { countStars, starsFor } from '../shared/progress.js';
 import { VIEW_R } from '../shared/constants.js';
 import { icon } from './sprites.js';
 
@@ -17,8 +18,8 @@ export class UI {
     this.hpBar = $('.hp'); this.mpBar = $('.mp'); this.fog = null;
     for (const b of document.querySelectorAll('[data-pot]')) { b.querySelector('img').src = icon(`item${b.dataset.pot === 'hp' ? HP_POT : MP_POT}`); b.onclick = () => send({ t: 'pot', k: b.dataset.pot }); }
     $('#home').onclick = () => send({ t: 'hearth' });
-    for (const b of document.querySelectorAll('#chat [data-all]')) b.onclick = () => { this.setChannel(!!b.dataset.all); $('#say').focus(); };
-    $('#fold').onclick = () => { $('#fold').textContent = $('#chat').classList.toggle('folded') ? '+' : '–'; }; this.setChannel(true);
+    for (const b of document.querySelectorAll('#chat [data-ch]')) b.onclick = () => { this.setChannel(b.dataset.ch); $('#say').focus(); };
+    $('#fold').onclick = () => { $('#fold').textContent = $('#chat').classList.toggle('folded') ? '+' : '–'; }; this.setChannel('all');
     $('#mapBtn').onclick = () => this.toggleMap();
     const big = $('#bigMap canvas');
     big.onclick = (e) => {
@@ -41,6 +42,8 @@ export class UI {
     s.onpointerdown = (e) => { if (e.button === 0) { e.preventDefault(); this.drag = { ref, el: s, id }; s.classList.add('drag'); } };
     return s;
   }
+  /** An item to look at, not to move. */
+  still(id) { const s = this.slot('', id); s.onpointerdown = null; delete s.dataset.ref; return s; }
   fill(sel, key, items, hints = []) { $(sel).replaceChildren(...items.map((id, i) => this.slot(key + i, id, hints[i] ?? ''))); }
   setInv(m) {
     this.inv = m; this.fill('#equipSlots', 'e', m.equip, ['weapon', 'skill', 'armor', 'ring']); this.fill('#invSlots', 'i', m.inv);
@@ -60,7 +63,7 @@ export class UI {
       if (d.ref[0] === 'e') { const free = this.inv.inv.indexOf(null); return free >= 0 && this.send({ t: 'swap', from: d.ref, to: `i${free}` }); }
       return this.send({ t: 'swap', from: d.ref });
     }
-    if (to) return this.send({ t: 'swap', from: d.ref, to: to.dataset.ref });
+    if (to?.dataset.ref) return this.send({ t: 'swap', from: d.ref, to: to.dataset.ref });
     if (under?.id === 'view' && (d.ref[0] === 'i' || d.ref[0] === 'e')) this.send({ t: 'drop', ref: d.ref });
   }
   hover(e) { const s = e.target.closest?.('.slot'); this.tip(s?.dataset.item === undefined ? null : ITEMS[s.dataset.item], e); }
@@ -87,17 +90,20 @@ export class UI {
   log(m, mine) {
     const p = el('p', { className: `${m.kind}${m.ai ? ' ai' : ''}${mine ? ' me' : ''}` });
     if (m.ai) p.append(el('i', { textContent: 'AI', title: 'Played by the computer' }));
-    if (m.from) p.append(el('b', { textContent: m.from }), m.all ? el('small', { textContent: ' to everyone' }) : '', ': ');
+    if (m.from) p.append(el('b', { textContent: m.from }), m.all ? el('small', { textContent: ' to everyone' }) : m.kind === 'guild' ? el('small', { textContent: ' to the guild' }) : '', ': ');
     p.append(m.text);
     const l = $('#log'), atEnd = l.scrollHeight - l.scrollTop - l.clientHeight < 30;
     l.append(p); while (l.children.length > 120) l.firstChild.remove();
     if (atEnd || mine) l.scrollTop = l.scrollHeight;   // do not pull someone away from what they are reading
   }
-  /** Who hears what you type: everyone online, or the people in the same place. */
-  setChannel(all) {
-    this.everyone = all; $('#say').placeholder = all ? 'Enter to talk to everyone' : 'Enter to talk to people nearby';
-    for (const b of document.querySelectorAll('#chat [data-all]')) b.classList.toggle('on', !!b.dataset.all === all);
+  /** Who hears what you type: everyone online, the people in the same place, or your guild. */
+  setChannel(ch) {
+    this.channel = ch; $('#say').placeholder = { all: 'Enter to talk to everyone', near: 'Enter to talk to people nearby', guild: 'Enter to talk to your guild' }[ch];
+    for (const b of document.querySelectorAll('#chat [data-ch]')) b.classList.toggle('on', b.dataset.ch === ch);
   }
+  nextChannel() { const all = [...document.querySelectorAll('#chat [data-ch]')].filter((b) => !b.hidden).map((b) => b.dataset.ch); this.setChannel(all[(all.indexOf(this.channel) + 1) % all.length]); }
+  /** The guild channel only shows for people in one. */
+  setGuilded(on) { $('#chat [data-ch=guild]').hidden = !on; if (!on && this.channel === 'guild') this.setChannel('all'); }
   prompt(p) { const b = $('#prompt'), id = p?.id ?? 0; if (b.dataset.id === String(id) && b.dataset.n === p?.name) return; b.dataset.id = id; b.dataset.n = p?.name ?? ''; b.hidden = !p; if (p) { b.textContent = `Enter ${p.name} (R)`; b.onclick = () => this.send({ t: 'enter', id }); } }
 
   // ----------------------------------------------------------------- map ---
@@ -119,7 +125,7 @@ export class UI {
     if (big) g.setTransform(k, 0, 0, k, 0, 0); else { g.translate(S / 2, S / 2); g.rotate(-yaw); g.scale(k, k); g.translate(-w.x, -w.y); }
     g.drawImage(this.chart, 0, 0); g.drawImage(this.fog, 0, 0);
     const dot = (x, y, r, col) => { g.fillStyle = '#1a1628'; g.beginPath(); g.arc(x, y, (r + 1.5) / k, 0, 7); g.fill(); g.fillStyle = col; g.beginPath(); g.arc(x, y, r / k, 0, 7); g.fill(); };
-    m.beacons.forEach((b, i) => { dot(b.x, b.y, big ? 9 : 5, w.on[i] ? '#7fe8ff' : '#6f6a80'); if (big) { g.font = `bold ${14 / k}px sans-serif`; g.textAlign = 'center'; g.lineWidth = 4 / k; g.strokeStyle = '#1a1628'; g.fillStyle = '#fff'; const n = BIOMES[b.biome].name; g.strokeText(n, b.x, b.y - 15 / k); g.fillText(n, b.x, b.y - 15 / k); } });
+    m.beacons.forEach((b, i) => { dot(b.x, b.y, big ? 7 : 5, w.on[i] ? '#7fe8ff' : '#6f6a80'); if (big) { g.font = `bold ${11.5 / k}px sans-serif`; g.textAlign = 'center'; g.lineWidth = 4 / k; g.strokeStyle = '#1a1628'; g.fillStyle = '#fff'; const n = BIOMES[b.biome].name; g.strokeText(n, b.x, b.y - 13 / k); g.fillText(n, b.x, b.y - 13 / k); } });
     if (!big) for (const e of w.ents.values()) if (e.id !== w.you && e.kind !== 3) dot(e.x, e.y, 2, ['#ffe27a', '#ff6a5a', '#c78bff'][e.kind]);
     if (quest) dot(quest.x, quest.y, big ? 8 : 4, '#ff5a4a');
     dot(w.x, w.y, big ? 7 : 4, '#ffffff');
@@ -137,15 +143,20 @@ export class UI {
       kids.push(el('h2', { textContent: 'Choose a name' }), el('p', { textContent: '2 to 12 letters. It cannot be changed later.' }), el('div', {}, i, ' ', el('button', { textContent: 'Continue', onclick: go }))); this.sheet(...kids); i.focus(); return;
     }
     if (m.chars.length) kids.push(el('h2', { textContent: 'Your characters' }), el('div', { className: 'cards' }, ...m.chars.map((c) => el('button', { className: 'card', onclick: () => this.send({ t: 'play', id: c.id }) }, el('img', { src: icon(c.cls), alt: '' }), el('span', {}, el('b', { textContent: `Play ${CLASSES[c.cls].name.toLowerCase()}` }), `Level ${c.level}`)))));
-    if (m.chars.length < m.slots) kids.push(el('h2', { textContent: 'New character' }), el('div', { className: 'cards' }, ...Object.entries(CLASSES).map(([k, c]) => el('button', { className: 'card', onclick: () => this.send({ t: 'create', cls: k }) }, el('img', { src: icon(k), alt: '' }), el('span', {}, el('b', { textContent: c.name }), c.blurb)))));
-    const keys = [['W A S D', 'move'], ['Mouse', 'aim, hold to shoot'], ['Space', 'dash, nothing can hit you while you do'], ['Right click', 'use your skill'], ['R', 'enter a portal'], ['Mouse wheel', 'zoom'], ['N', 'sound effects on or off'], [', and .', 'change radio station'], ['P', 'radio on or off'], ['F and V', 'drink a health or magic potion'], ['H', 'escape to the Hearth'], ['Q and E', 'turn the camera'], ['M', 'full map, click beacons to travel'], ['I', 'keep shooting without holding']];
+    if (m.chars.length < m.slots) {
+      const card = ([k, c]) => { const open = unlocked(k, m.reach), n = starsFor(m.best?.[k]); return el('button', { className: 'card', disabled: !open, onclick: () => this.send({ t: 'create', cls: k }) }, el('img', { src: icon(k), alt: '' }), el('span', {}, el('b', { textContent: `${c.name}${n ? ` ${'★'.repeat(n)}` : ''}` }), open ? c.blurb : `Reach level ${c.needs[1]} with a ${CLASSES[c.needs[0]].name.toLowerCase()}`)); };
+      const all = Object.entries(CLASSES), open = all.filter(([k]) => unlocked(k, m.reach)), shut = all.filter(([k]) => !unlocked(k, m.reach));
+      kids.push(el('h2', { textContent: `New character (${m.chars.length} of ${m.slots} slots used)` }), el('div', { className: 'cards' }, ...open.map(card)));
+      if (shut.length) kids.push(el('h2', { textContent: 'Classes to unlock' }), el('div', { className: 'cards small' }, ...shut.map(card)));
+    }
+    const keys = [['W A S D', 'move'], ['Mouse', 'aim, hold to shoot'], ['Space', 'dash, nothing can hit you while you do'], ['Right click', 'use your skill'], ['R', 'enter a portal'], ['Mouse wheel', 'zoom'], ['N', 'sound effects on or off'], [', and .', 'change radio station'], ['P', 'radio on or off'], ['T', 'people nearby, trading'], ['G', 'guild'], ['B', 'pets'], ['J', 'season quests and rewards'], ['K', 'stars and permanent boosts'], ['L', 'shop, at the Hearth'], ['F and V', 'drink a health or magic potion'], ['H', 'escape to the Hearth'], ['Q and E', 'turn the camera'], ['M', 'full map, click beacons to travel'], ['I', 'keep shooting without holding']];
     const help = el('ol', { style: 'list-style:none;padding:0' }, ...keys.map(([a, b]) => el('li', {}, el('kbd', { textContent: a }), ` ${b}`)));
     const top = m.legends.length ? el('ol', {}, ...m.legends.map((l) => el('li', { textContent: `${l.name}, ${CLASSES[l.cls]?.name.toLowerCase()}: ${l.fame} fame, killed by ${l.killer}` }))) : el('p', { textContent: 'Nobody yet. Earn fame past level 20, then die memorably.' });
-    kids.push(el('div', { className: 'cols' }, el('div', {}, el('h2', { textContent: 'Controls' }), help), el('div', {}, el('h2', { textContent: 'Legends' }), top, el('p', { textContent: `Playing as ${m.name}. ${m.fame} fame. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 1.2.` }), el('p', {}, el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })))));
+    kids.push(el('div', { className: 'cols' }, el('div', {}, el('h2', { textContent: 'Controls' }), help), el('div', {}, el('h2', { textContent: 'Legends' }), top, el('p', { textContent: `Playing as ${m.name}. ${m.fame} fame, ${countStars(m.best)} stars. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 2.0.` }), el('p', {}, el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })))));
     this.sheet(...kids);
   }
   death(m, back) {
-    this.sheet(el('h1', { textContent: 'You died' }), el('p', { textContent: `Your level ${m.level} ${CLASSES[m.cls].name.toLowerCase()} was killed by ${m.by}. That character is gone for good, along with everything it carried.` }), el('p', { textContent: `It earned ${m.fame} fame. You have ${m.total} in total, and your vault is untouched.` }), el('button', { textContent: 'Start again', onclick: back }));
+    this.sheet(el('h1', { textContent: 'You died' }), el('p', { textContent: `Your level ${m.level} ${CLASSES[m.cls].name.toLowerCase()} was killed by ${m.by}. That character is gone for good, along with everything it carried.` }), el('p', { textContent: `It earned ${m.own ?? m.fame} fame${m.extra?.length ? `, plus ${m.fame - m.own} in bonuses` : ''}. You have ${m.total} in total, and your vault is untouched.` }), ...(m.extra?.length ? [el('ul', {}, ...m.extra.map(([why, n]) => el('li', { textContent: `${why}: +${n} fame` })))] : []), el('button', { textContent: 'Start again', onclick: back }));
   }
   notice(title, text, label, fn) { this.sheet(el('h1', { textContent: title }), el('p', { textContent: text }), ...(label ? [el('button', { textContent: label, onclick: fn })] : [])); }
 }

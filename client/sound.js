@@ -15,10 +15,15 @@ function noise(freq, secs, vol) {
   const t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
   s.buffer = hiss; f.type = 'bandpass'; f.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + secs); s.connect(f).connect(g).connect(out); s.start(t); s.stop(t + secs);
 }
-const SHOOT = { staff: ['triangle', 720, 380], wand: ['sine', 980, 620], sword: ['sawtooth', 240, 110], crossbow: ['square', 200, 90], rapier: ['triangle', 1300, 700], orb: ['sine', 260, 150] };
+const SHOOT = { staff: ['triangle', 720, 380], wand: ['sine', 980, 620], sword: ['sawtooth', 240, 110], crossbow: ['square', 200, 90], rapier: ['triangle', 1300, 700], orb: ['sine', 260, 150], bow: ['triangle', 420, 180], dagger: ['triangle', 1500, 900], katana: ['sawtooth', 420, 160], claws: ['sawtooth', 160, 70] };
 const SOUNDS = {
   shoot(v, kind) { const [w, a, b] = SHOOT[kind] ?? SHOOT.staff; tone(w, a, b, 0.07, 0.1 * v); },
   sentry(v) { tone('square', 520, 260, 0.05, 0.05 * v); },
+  zap(v) { noise(3200, 0.09, 0.4 * v); tone('sawtooth', 1400, 180, 0.12, 0.12 * v); },
+  drain(v) { tone('sine', 180, 520, 0.28, 0.3 * v); tone('triangle', 360, 120, 0.22, 0.2 * v); },
+  stasis(v) { [1200, 900, 1350].forEach((f, i) => tone('sine', f, f * 0.98, 0.3, 0.14 * v, i * 0.04)); },
+  snap(v) { noise(1500, 0.12, 0.6 * v); tone('square', 300, 80, 0.1, 0.2 * v); },
+  ask(v) { [660, 880].forEach((f, i) => tone('sine', f, f, 0.12, 0.25 * v, i * 0.1)); },
   hit(v) { noise(1800, 0.05, 0.25 * v); },
   hurt(v) { tone('sawtooth', 190, 70, 0.16, 0.45 * v); noise(500, 0.1, 0.4 * v); },
   pop(v) { noise(700, 0.16, 0.4 * v); tone('triangle', 300, 60, 0.16, 0.3 * v); },
