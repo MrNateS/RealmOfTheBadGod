@@ -1,4 +1,4 @@
-# Realm of the Bad God
+# Domain of the Rad Deity
 
 A co-op bullet-hell game with permanent death, played in the browser with everyone who is online. Built with Three.js and a small Node server. All names, characters, maps and pixel art are original to this project.
 
@@ -13,7 +13,7 @@ Open a second browser profile to see two players together. `npm test` runs the a
 
 ## How it plays
 
-You start in the Hearth, a safe hub with your vault. A portal leads to a realm: one large island with six regions that get harder as you go north. Free each region's beacon to travel there, beat the champions, and fill the realm score. Then the realm closes and everyone inside is pulled into the Bad God's castle. If you die, that character is gone; the vault stays.
+You start in the Hearth, a safe hub with your vault. A portal leads to a realm: one large island with six regions that get harder as you go north. Free each region's beacon to travel there, beat the champions, and fill the realm score. Then the realm closes and everyone inside is pulled into the Rad Deity's castle. If you die, that character is gone; the vault stays.
 
 ## How it stays light on traffic
 

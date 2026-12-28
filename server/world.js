@@ -157,7 +157,7 @@ export class World {
     } else if (this.kind === 'castle') {
       for (const room of m.rooms) this.fillRoom(room, room.mobs, 5);
       for (const w of m.wards) this.spawnEnemy('stoneWard', w.x, w.y);
-      this.spawnEnemy('badGod', m.boss.x, m.boss.y);
+      this.spawnEnemy('radDeity', m.boss.x, m.boss.y);
     }
   }
   fillRoom(room, mobs, n) {
@@ -217,7 +217,7 @@ export class World {
     if (this.score >= REALM_GOAL) {
       this.closing = now + CLOSE_MS;
       this.broadcast({ t: 'score', pct: 100, closing: this.closing });
-      this.broadcast({ t: 'chat', kind: 'god', from: 'The Bad God', text: 'Enough. I am closing this realm. You have two minutes to regret things.' });
+      this.broadcast({ t: 'chat', kind: 'god', from: 'The Rad Deity', text: 'Enough. I am closing this realm. You have two minutes to regret things.' });
       this.game.realmClosing(this);
     }
   }
@@ -323,7 +323,7 @@ export class World {
       if (t1 < v.t) continue;
       if (a.bomb) {
         const at = v.t + a.life;
-        if (at > t0 && at <= t1 && dist2(p.x, p.y, v.x, v.y) < a.radius * a.radius) p.hurt(a, v.by);
+        if (at > t0 && at <= t1 && !p.dodging(at) && dist2(p.x, p.y, v.x, v.y) < a.radius * a.radius) p.hurt(a, v.by);
         if (p.gone) return;
         continue;
       }
@@ -335,8 +335,8 @@ export class World {
         const key = v.seq * 32 + i;
         if (p.hitBy.has(key)) continue;
         for (let k = 1; k <= steps; k++) {
-          const f = k / steps, age = t0 + (t1 - t0) * f - v.t;
-          if (age < 0 || age > v.life[i]) continue;
+          const f = k / steps, at = t0 + (t1 - t0) * f, age = at - v.t;
+          if (age < 0 || age > v.life[i] || p.dodging(at)) continue;
           const d = a.speed * age / 1000, w = a.wave ? Math.sin(age / 1000 * 9) * a.wave : 0;
           const bx = v.x + v.cos[i] * d - v.sin[i] * w, by = v.y + v.sin[i] * d + v.cos[i] * w;
           if (dist2(bx, by, x0 + (p.x - x0) * f, y0 + (p.y - y0) * f) < rr) { p.hitBy.add(key); p.hurt(a, v.by); break; }
@@ -395,7 +395,7 @@ export class World {
       for (const p of this.players.values()) if ((e.dmg?.get(p.account.id) ?? 0) >= need) this.rollLoot(def, p, e.x, e.y);
     }
     if (def.portal && Math.random() < def.portal[1]) this.openDungeon(def.portal[0], e.x, e.y);
-    if (def.ward && --this.wards === 0) this.broadcast({ t: 'chat', kind: 'god', from: 'The Bad God', text: 'My wardens. My lovely, expensive wardens. Come in, then.' });
+    if (def.ward && --this.wards === 0) this.broadcast({ t: 'chat', kind: 'god', from: 'The Rad Deity', text: 'My wardens. My lovely, expensive wardens. Come in, then.' });
 
     if (this.kind === 'realm') {
       this.score += def.score ?? (def.xp >= 450 ? 4 : 1);
@@ -405,17 +405,17 @@ export class World {
         this.broadcast({ t: 'chat', kind: 'info', text: `The ${BIOMES[this.map.beacons[e.beacon].biome].name} beacon is free. Click it on the map to travel there.` });
       }
       if (def.role === 'hero') {
-        this.broadcast({ t: 'chat', kind: 'god', from: 'The Bad God', text: `You broke my ${def.name}. Do you know how long those take to make?` });
+        this.broadcast({ t: 'chat', kind: 'god', from: 'The Rad Deity', text: `You broke my ${def.name}. Do you know how long those take to make?` });
         const s = e.setpiece;
         if (!this.closing) this.after(240000, () => { if (!this.closing) this.spawnEnemy(def.key, s.x, s.y, { setpiece: s }); });
         if (Math.random() < 0.25) {
-          this.broadcast({ t: 'chat', kind: 'god', from: 'The Bad God', text: 'Fine. Meet something worse.' });
+          this.broadcast({ t: 'chat', kind: 'god', from: 'The Rad Deity', text: 'Fine. Meet something worse.' });
           this.after(3000, () => this.spawnEnemy(pick(['prismTitan', 'bellmother']), s.x, s.y));
         }
       }
     } else if (def.role === 'boss' && !def.ward) {
       this.after(1500, () => this.spawnPortal('hearth', e.x, e.y + 2, 'Way out', 0, { exit: true }));
-      if (this.kind === 'castle') this.game.announce('The Bad God has fallen. He will be back. He is petty like that.');
+      if (this.kind === 'castle') this.game.announce('The Rad Deity has fallen. He will be back. He is petty like that.');
     }
   }
   openDungeon(key, x, y) {

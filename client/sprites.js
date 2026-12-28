@@ -97,7 +97,7 @@ const ART = {
   castleMage: '~...R|~..RR|~.RRR|~.Rky|~.RRR|~rRRR|~sRyR|~.RRR',
   stoneWard: '~..gggg|~.ggggg|~.gdddd|~.gdcdg|~.gdddd|~gggggg|~ggaagg|~dgaaga|~dgggaa|~d.gggg|~..gggg|~.ggg..',
   zealot: '~..rr|~.rrr|~.rkk|~.rky|~.rrr|~srrr|~.rrr|~.rrr',
-  badGod: '~w.......|~ww...ddd|~.wwdkkkk|~..wkkkkk|~...kkrrk|~...kkyrk|~...kkkkk|~.R.kkwkw|~RRRkkkkk|~RRRRkkdk|~kkRdkkdd|~kkRRkkdk|~kd.Rkkkk|~w..kkkkk|~..kkk.kk|~..ddd.dd',
+  radDeity: '~w.......|~ww...ddd|~.wwdkkkk|~..wkkkkk|~...kkrrk|~...kkyrk|~...kkkkk|~.R.kkwkw|~RRRkkkkk|~RRRRkkdk|~kkRdkkdd|~kkRRkkdk|~kd.Rkkkk|~w..kkkkk|~..kkk.kk|~..ddd.dd',
   // World
   palm: '..EE.EE.|.EGGEGGE|EGEGGGEG|EE.nnE.E|E..nn...|...nn...|..nn....|..nNn...',
   tree: '~..EEE|~.EGGG|~EGGeG|~EGeGG|~EGGGG|~EEGGE|~.EEEE|~...nn|~...nN|~..nnN',

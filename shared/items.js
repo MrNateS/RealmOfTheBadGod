@@ -43,7 +43,7 @@ export const UT = {
   cutlass: add({ kind: 'sword', slot: 0, name: 'Tidebreaker Cutlass', desc: 'Three short slashes in a fan.', shot: { n: 3, arc: 16, wave: 0, speed: 12, life: 290, size: 0.7, min: 60, max: 95 } }),
   prism: add({ kind: 'staff', slot: 0, name: 'Prismatic Lash', desc: 'Three wide, swaying bolts.', shot: { n: 3, arc: 10, wave: 0.7, speed: 16, life: 520, size: 0.5, min: 45, max: 85 } }),
   bell: add({ kind: 'wand', slot: 0, name: 'Grave Bell', desc: 'Slow, heavy bolts that pass through enemies.', shot: { n: 1, arc: 0, wave: 0, speed: 11, life: 850, size: 0.9, min: 130, max: 190, pierce: true } }),
-  crown: add({ kind: 'ring', slot: 3, name: 'Crown of the Bad God', desc: 'Taken from his head.', bonus: { hp: 80, att: 6, def: 6, dex: 6 } }),
+  crown: add({ kind: 'ring', slot: 3, name: 'Crown of the Rad Deity', desc: 'Taken from his head.', bonus: { hp: 80, att: 6, def: 6, dex: 6 } }),
 };
 
 // Gear for the tinker, duelist and witch.

@@ -22,12 +22,12 @@ const near = { grotto: 'on the beach', cellar: 'in Fernwood', foundry: 'in the S
 
 // What people ask, most specific first. A reply is a string, a list to choose from, or a function.
 const TOPICS = [
-  ['insult', /\b(stupid|idiot|dumb|noob|trash|you suck|shut up|hate you)\b/, ['I have been called worse by a crab.', 'Noted. Hurtful, but noted.', 'Save it for the Bad God.', 'And yet here we both are.']],
+  ['insult', /\b(stupid|idiot|dumb|noob|trash|you suck|shut up|hate you)\b/, ['I have been called worse by a crab.', 'Noted. Hurtful, but noted.', 'Save it for the Rad Deity.', 'And yet here we both are.']],
   ['bot', /\b(are (you|u) (an? )?(ai|bot|robot|real|human|npc|person)|(you|u|ur) (an? )?(ai|bot|npc)|chat ?gpt)\b/, ['I am an AI player. The tag by my name is honest, even when my aim is not.', 'AI, yes. I still die like everyone else.', 'I am one of the AI players. Same rules, same loot, same graves.']],
   ['follow', /\b(follow me|come with|come here|join me|with me|party|team ?up|group up|help me|need help|carry)\b/, 'FOLLOW'],
   ['stop', /\b(stop following|go away|leave me|stay here|wait here|stop)\b/, 'STOP'],
   ['loot', /\b(spare|give me|can i have|any (loot|items|gear|potions?)|trade|free stuff)\b/, ['If I find something I cannot use, I drop it for whoever is close. Stick around in the realm.', 'Nothing spare on me. Beacon guardians nearly always drop gear though.', 'You can drop items by dragging them off the bar. That is how we share.']],
-  ['dash', /\b(dash|dodge|dodging|space ?bar)\b/, ['Space dashes, and you hold two charges. Save the second one for the way out.', 'Dash sideways, not backwards. Shots catch you going backwards.', 'Two dashes in a row clears most boss rings. Then you have about a second of regret.']],
+  ['dash', /\b(dash|dodge|dodging|space ?bar)\b/, ['Space dashes, and you hold two charges. Save the second one for the way out.', 'Dash sideways, not backwards. Shots catch you going backwards.', 'Nothing can touch you mid-dash. Go through the ring, not around it.', 'Two dashes in a row clears most boss rings. Then you have about a second of regret.']],
   ['save', /\b(save|saved|saving|lose my|progress|keep my)\b/, ['Your character saves by itself. Dying is the only thing that deletes it.', 'It saves as you go. The vault even survives death.']],
   ['vault', /\b(vault|chest|storage|bank)\b/, ['The vault is the chest just left of where you arrive in the Hearth. It survives death. You may not.', 'Put your good spare gear in the vault, west side of the Hearth.']],
   ['portal', /\b(portal|dungeon|cellar|foundry|orchard|grotto|glimmer\w*|ossuary)\b/, (t) => {
@@ -35,7 +35,7 @@ const TOPICS = [
     return `${DUNGEONS[k].name} opens when you kill ${who(k).length > 2 ? 'things like ' : ''}${listed(who(k).slice(0, 2))} ${near[k]}. The boss is ${E[DUNGEONS[k].boss].name}.`;
   }],
   ['beacon', /\b(beacon|teleport|travel|fast travel)\b/, ['Kill the guardian at a beacon and it lights up. Then press M and click it to travel there.', 'Lit beacons are free travel for everyone in the realm. Press M.']],
-  ['badgod', /\b(bad god|final boss|castle|last boss|realm clos\w*|closing)\b/, ['Fill the bar at the top left and the realm closes. Two minutes later we all get dragged to his castle. Two wardens first, then him.', 'He cannot be hurt until both wardens fall. People forget. Then there are fewer people.']],
+  ['raddeity', /\b(rad d(ei|ie)ty|deity|final boss|castle|last boss|realm clos\w*|closing)\b/, ['Fill the bar at the top left and the realm closes. Two minutes later we all get dragged to his castle. Two wardens first, then him.', 'He cannot be hurt until both wardens fall. People forget. Then there are fewer people.']],
   ['class', /\b(which|what|best|good) .*\b(class|character|build)\b|\bclass(es)?\b/, () => { const c = pick(Object.values(CLASSES)); return pick([`Try the ${c.name.toLowerCase()}. ${c.blurb}`, 'Wizard if you like distance, warrior if you do not, priest if you like being thanked.', 'Witch clouds are great against anything slow. Tinker if you want your sentry to do the work.']); }],
   ['level', /\b(level|xp|exp|leveling|levelling|where .*(go|fight|farm|hunt))\b/, (t, p) => `Around level ${p.level} I would go to ${BIOMES[p.level < 4 ? 0 : p.level < 8 ? 1 : p.level < 13 ? 2 : p.level < 20 ? 3 : 4].name}. North is harder, always.`],
   ['fame', /\b(fame|legend|leaderboard)\b/, ['Past level 20 your kills earn fame instead of levels. It pays out when you die. Cheerful system.', 'Fame counts at the end of a character. That is why the legends list is all dead people.']],
@@ -78,7 +78,7 @@ export const BANTER = [
   ['I think Old Mother Mulch likes me.', 'She threw rocks at you.', 'Small rocks, though.'],
   ['How do you dodge the Bellmother\'s rings?', 'Walk toward the gap. Not away from the ring.', 'That sounds like how you die.', 'Only the first few times.'],
   ['Do you put anything in the vault?', 'Everything I am scared to lose.', 'So it is full.', 'It is so full.'],
-  ['The Bad God called my build "ambitious".', 'He says that to everyone he closes a realm on.', 'Still. It stung.'],
+  ['The Rad Deity called my build "ambitious".', 'He says that to everyone he closes a realm on.', 'Still. It stung.'],
   ['What is past the water?', 'More water, I think.', 'And past that?', 'You are not a restful person to sit next to.'],
   ['Overseer Clank told me I was late.', 'Were you?', 'I do not work there.'],
   ['I tried to befriend a crab.', 'And?', 'It has my shoe.'],

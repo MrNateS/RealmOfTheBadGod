@@ -82,7 +82,7 @@ export class Game {
   toCastle(realm) {
     const people = [...realm.players.values()];
     if (people.length) {
-      const c = this.add(new World(this, 'castle', 7, { name: "The Bad God's Castle" }));
+      const c = this.add(new World(this, 'castle', 7, { name: "The Rad Deity's Castle" }));
       for (const p of people) p.enter(c, c.map.spawn.x + Math.random() * 8 - 4, c.map.spawn.y + Math.random() * 3 - 1);
     }
     this.dropRealm(realm);
@@ -162,7 +162,7 @@ export class Game {
       case 'drop': return p.drop(m.ref);
       case 'pot': return p.quick(m.k);
       case 'ability': return p.ability(m.x, m.y);
-      case 'dash': return p.dash();
+      case 'dash': return p.dash(m.at);
       case 'enter': return this.enterPortal(p, m.id);
       case 'hearth': if (p.world.kind !== 'hearth') this.toHearth(p); return;
       case 'travel': return p.travel(m.i);
@@ -197,6 +197,6 @@ export class Game {
   async stop() { this.stopped = true; clearTimeout(this.timer); const all = [...this.byAccount.values()]; for (const c of all) this.leave(c); await this.store.close().catch(() => {}); for (const c of all) c.ws.close(1012, 'Server restarting'); }
   health() {
     const s = [...this.tickMs].sort((a, b) => a - b), at = (f) => +(s[Math.floor(s.length * f)] ?? 0).toFixed(1);
-    return { version: '1.0.0', players: this.byAccount.size, ai: this.crowd?.active ?? 0, savesKept: this.store.db.durable, worlds: this.worlds.size, realms: this.realms.map((r) => ({ name: r.name, players: r.players.size, enemies: r.enemies.size, score: r.pct ?? 0 })), stepMs: { median: at(0.5), p95: at(0.95), p99: at(0.99) }, memoryMB: Math.round(process.memoryUsage().rss / 1e6) };
+    return { version: '1.1.0', players: this.byAccount.size, ai: this.crowd?.active ?? 0, savesKept: this.store.db.durable, worlds: this.worlds.size, realms: this.realms.map((r) => ({ name: r.name, players: r.players.size, enemies: r.enemies.size, score: r.pct ?? 0 })), stepMs: { median: at(0.5), p95: at(0.95), p99: at(0.99) }, memoryMB: Math.round(process.memoryUsage().rss / 1e6) };
   }
 }

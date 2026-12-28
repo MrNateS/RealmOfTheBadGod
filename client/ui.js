@@ -82,7 +82,7 @@ export class UI {
   }
   vitals(hp, mp) { const m = this.stats?.max; if (!m || (hp === this.lh && mp === this.lm && m === this.lx)) return; this.lh = hp; this.lm = mp; this.lx = m; bar(this.hpBar, hp / m[0], `${hp} / ${m[0]}`); bar(this.mpBar, mp / m[1], `${mp} / ${m[1]}`); }
   setBoss(b) { $('#boss').hidden = !b; if (!b) return; $('#boss b').textContent = b.shield ? `${b.name} (shielded)` : b.name; $('#boss').classList.toggle('shield', b.shield); bar($('#boss .bar'), b.hp / b.max); }
-  setScore(pct, closing, kind) { $('#score').hidden = kind !== 'realm'; bar($('#score'), pct / 100); this.closing = closing; this.kind = kind; if (!closing) $('#scoreText').textContent = kind === 'realm' ? `${pct}% of the way to the Bad God` : kind === 'hearth' ? 'A safe place. Walk to a portal.' : 'Find the boss.'; }
+  setScore(pct, closing, kind) { $('#score').hidden = kind !== 'realm'; bar($('#score'), pct / 100); this.closing = closing; this.kind = kind; if (!closing) $('#scoreText').textContent = kind === 'realm' ? `${pct}% of the way to the Rad Deity` : kind === 'hearth' ? 'A safe place. Walk to a portal.' : 'Find the boss.'; }
   countdown(t) { if (this.closing) { const s = Math.max(0, Math.ceil((this.closing - t) / 1000)); const x = `The realm closes in ${s} s`; if ($('#scoreText').textContent !== x) $('#scoreText').textContent = x; } }
   log(m, mine) {
     const p = el('p', { className: `${m.kind}${m.ai ? ' ai' : ''}${mine ? ' me' : ''}` });
@@ -129,7 +129,7 @@ export class UI {
   hideMenu() { $('#screen').replaceChildren(); $('#hud').hidden = false; }
   sheet(...kids) { $('#hud').hidden = true; $('#tip').hidden = true; this.toggleMap(false); $('#screen').replaceChildren(el('div', { className: 'sheet' }, ...kids)); }
   lobby(m) {
-    const kids = [el('h1', { textContent: 'Realm of the Bad God' }), el('p', { textContent: 'Fight across the island with everyone who is online. Free the beacons, break his champions, then drag him out of his castle. Death is permanent, but your vault is not lost.' })];
+    const kids = [el('h1', { textContent: 'Domain of the Rad Deity' }), el('p', { textContent: 'Fight across the island with everyone who is online. Free the beacons, break his champions, then drag him out of his castle. Death is permanent, but your vault is not lost.' })];
     if (m.error) kids.push(el('p', { className: 'bad', textContent: m.error }));
     if (!m.name) {
       const i = el('input', { maxLength: 12, placeholder: 'Your name', ariaLabel: 'Your name' }), go = () => this.send({ t: 'name', name: i.value.trim() });
@@ -138,10 +138,10 @@ export class UI {
     }
     if (m.chars.length) kids.push(el('h2', { textContent: 'Your characters' }), el('div', { className: 'cards' }, ...m.chars.map((c) => el('button', { className: 'card', onclick: () => this.send({ t: 'play', id: c.id }) }, el('img', { src: icon(c.cls), alt: '' }), el('span', {}, el('b', { textContent: `Play ${CLASSES[c.cls].name.toLowerCase()}` }), `Level ${c.level}`)))));
     if (m.chars.length < m.slots) kids.push(el('h2', { textContent: 'New character' }), el('div', { className: 'cards' }, ...Object.entries(CLASSES).map(([k, c]) => el('button', { className: 'card', onclick: () => this.send({ t: 'create', cls: k }) }, el('img', { src: icon(k), alt: '' }), el('span', {}, el('b', { textContent: c.name }), c.blurb)))));
-    const keys = [['W A S D', 'move'], ['Mouse', 'aim, hold to shoot'], ['Space', 'dash'], ['Right click', 'use your skill'], ['R', 'enter a portal'], ['Mouse wheel', 'zoom'], ['N', 'sound on or off'], ['F and V', 'drink a health or magic potion'], ['H', 'escape to the Hearth'], ['Q and E', 'turn the camera'], ['M', 'full map, click beacons to travel'], ['I', 'keep shooting without holding']];
+    const keys = [['W A S D', 'move'], ['Mouse', 'aim, hold to shoot'], ['Space', 'dash, nothing can hit you while you do'], ['Right click', 'use your skill'], ['R', 'enter a portal'], ['Mouse wheel', 'zoom'], ['N', 'sound on or off'], ['F and V', 'drink a health or magic potion'], ['H', 'escape to the Hearth'], ['Q and E', 'turn the camera'], ['M', 'full map, click beacons to travel'], ['I', 'keep shooting without holding']];
     const help = el('ol', { style: 'list-style:none;padding:0' }, ...keys.map(([a, b]) => el('li', {}, el('kbd', { textContent: a }), ` ${b}`)));
     const top = m.legends.length ? el('ol', {}, ...m.legends.map((l) => el('li', { textContent: `${l.name}, ${CLASSES[l.cls]?.name.toLowerCase()}: ${l.fame} fame, killed by ${l.killer}` }))) : el('p', { textContent: 'Nobody yet. Earn fame past level 20, then die memorably.' });
-    kids.push(el('div', { className: 'cols' }, el('div', {}, el('h2', { textContent: 'Controls' }), help), el('div', {}, el('h2', { textContent: 'Legends' }), top, el('p', { textContent: `Playing as ${m.name}. ${m.fame} fame. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 1.0.` }))));
+    kids.push(el('div', { className: 'cols' }, el('div', {}, el('h2', { textContent: 'Controls' }), help), el('div', {}, el('h2', { textContent: 'Legends' }), top, el('p', { textContent: `Playing as ${m.name}. ${m.fame} fame. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 1.1.` }))));
     this.sheet(...kids);
   }
   death(m, back) {

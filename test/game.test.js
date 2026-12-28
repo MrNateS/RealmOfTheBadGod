@@ -104,7 +104,21 @@ test('a dash gives a burst of distance, twice, then has to recharge', async () =
   run(100); a.say({ t: 'dash' }); assert.ok(hop(3.4) > 3); run(100);
   a.say({ t: 'dash' }); assert.ok(hop(3.4) > 3, 'second charge'); run(100);
   const y = a.p.dashes; a.say({ t: 'dash' }); assert.equal(a.p.dashes, y, 'both used');
-  run(2100); hop(0.1); run(100); a.say({ t: 'dash' }); assert.ok(hop(-3.4) < -3);
+  run(600); a.say({ t: 'dash' }); assert.equal(a.p.dashes, y, 'a charge takes a full second');
+  run(1500); hop(0.1); run(100); a.say({ t: 'dash' }); assert.ok(hop(-3.4) < -3);
+});
+test('nothing hits you during a dash, and shots hit again right after', async () => {
+  const { game, run, join } = await setup(), a = await join('warrior', 'Dodger'), r = game.realms[0], p = a.p;
+  p.enter(r, r.map.spawn.x, r.map.spawn.y); run(3000); r.volleys.length = 0; r.step = () => {};
+  const at = (from, to, dash) => {   // one shot sitting on the player from `from` to `to`
+    r.volleys = [{ a: { n: 1, speed: 0, life: 1e6, size: 1, dmg: 50 }, x: p.x, y: p.y, t: 0, seq: 1e6 + from, cos: [1], sin: [0], life: [1e9], by: 'a test' }];
+    if (dash) p.dash(from); const hp = p.hp; r.hitTest(p, from, to, p.x, p.y); return hp - p.hp;
+  };
+  const t = game.now;
+  assert.ok(at(t, t + 100) > 0, 'hit when not dashing');
+  p.hp = p.max[0]; assert.equal(at(t - 200, t - 60, true), 0, 'untouched mid-dash');
+  assert.ok(at(t - 20, t + 80) > 0, 'hit again afterwards');
+  r.volleys = []; r.step = undefined; game.stop();
 });
 test('sentries shoot, clouds burn and slow, and a guard blocks then bursts', async () => {
   const { game, run, join } = await setup(), r = game.realms[0], a = await join('tinker', 'Ada'), b = await join('witch', 'Hex'), c = await join('duelist', 'Fen');
@@ -157,7 +171,7 @@ test('a finished realm closes and moves everyone to the castle', async () => {
   a.p.enter(r, r.map.spawn.x, r.map.spawn.y); a.p.max[0] = a.p.hp = 1e9; r.score = 1e9; run(1000);
   assert.ok(r.closing); assert.equal(game.realms.length, 2);
   run(121000); assert.equal(a.p.world.kind, 'castle'); assert.ok(!game.realms.includes(r));
-  const w = a.p.world, god = [...w.enemies.values()].find((e) => e.def.key === 'badGod');
+  const w = a.p.world, god = [...w.enemies.values()].find((e) => e.def.key === 'radDeity');
   a.p.x = w.map.boss.x; a.p.y = w.map.boss.y + 6; w.place(a.p); run(500);
   const hp = god.hp; w.hurtEnemy(god, a.p, 500); assert.equal(god.hp, hp, 'shielded while wardens live');
   for (const e of [...w.enemies.values()]) if (e.def.ward) { e.invulnUntil = 0; e.fx = 0; w.hurtEnemy(e, a.p, 1e9); }

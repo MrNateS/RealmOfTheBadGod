@@ -136,7 +136,7 @@ guardian('guardDesert', 'Desert Beacon Guardian', 17, 4200, 58, '#ffa050', [3, 5
 guardian('guardSprite', 'Prism Beacon Guardian', 20, 7000, 80, '#ff90f0', [4, 6]);
 guardian('guardHallow', 'Moor Beacon Guardian', 20, 7000, 80, '#a090ff', [4, 6]);
 
-// --- Heroes of the Bad God --------------------------------------------------
+// --- Heroes of the Rad Deity --------------------------------------------------
 enemy('lich', { name: 'Gravecaller Lich', role: 'hero', lvl: 11, hp: 4500, xp: 900, def: 10, size: 2.2, speed: 1.6, ai: 'orbit', keep: 5, group: [1, 1], score: 60,
   attacks: [hit(1400, { n: 7, arc: 80, dmg: 42, speed: 6, life: 1600, color: '#b0ffb0' }), hit(3000, { n: 14, arc: 360, dmg: 34, speed: 4, life: 2300, sprite: 'ball', color: '#70d090', ...weak }, { mode: 'spin', step: 13 })],
   spawn: { key: 'bones', n: 2, every: 6000, max: 6 }, loot: [gear(2, 4, 0.9), pot('any', 0.35), heal(0.6)] });
@@ -228,8 +228,8 @@ enemy('castleMage', { name: 'Castle Warlock', lvl: 20, hp: 900, xp: 300, def: 8,
 enemy('stoneWard', { name: 'Stone Warden', role: 'boss', lvl: 20, hp: 15000, xp: 2500, def: 28, size: 2.4, speed: 2, group: [1, 1], ward: true,
   attacks: [hit(1400, { n: 7, arc: 70, dmg: 80, speed: 6.5, life: 1500, sprite: 'rockshot', size: 0.7, color: '#c8c8d8' }), hit(2500, { n: 12, arc: 360, dmg: 70, speed: 5, life: 1900, sprite: 'shard', color: '#a0a0ff' }, { mode: 'spin', step: 15 })],
   loot: [gear(4, 6, 0.8), pot('def', 0.7), heal(1)] });
-enemy('zealot', { name: 'Zealot of the Bad God', lvl: 20, hp: 700, xp: 160, def: 10, speed: 3.8, attacks: [hit(1100, { dmg: 70, speed: 8, life: 700, sprite: 'slash', color: '#ff8080' })], loot: [] });
-enemy('badGod', { name: 'The Bad God', role: 'boss', lvl: 20, hp: 45000, xp: 9000, def: 34, size: 3.2, speed: 2.2, sight: 18, group: [1, 1], warded: true,
+enemy('zealot', { name: 'Zealot of the Rad Deity', lvl: 20, hp: 700, xp: 160, def: 10, speed: 3.8, attacks: [hit(1100, { dmg: 70, speed: 8, life: 700, sprite: 'slash', color: '#ff8080' })], loot: [] });
+enemy('radDeity', { name: 'The Rad Deity', role: 'boss', lvl: 20, hp: 45000, xp: 9000, def: 34, size: 3.2, speed: 2.2, sight: 18, group: [1, 1], warded: true,
   phases: [
     { at: 1, say: 'You came all this way to be disappointed.', attacks: [hit(1100, { n: 7, arc: 60, dmg: 85, speed: 7, life: 1700, sprite: 'fire', size: 0.7, color: '#ff7040' }), hit(2300, { n: 10, arc: 360, dmg: 75, speed: 4.5, life: 2500, sprite: 'star', color: '#80ff80', ...slow })], spawn: { key: 'zealot', n: 3, every: 8000, max: 6 } },
     { at: 0.82, say: 'Hold still. This is my good side.', ai: 'still', attacks: [hit(260, { n: 3, arc: 360, dmg: 80, speed: 5, life: 2800, sprite: 'ball', size: 0.6, color: '#ffffff' }, { mode: 'spin', step: 14 }), hit(1700, { dmg: 140, bomb: true, life: 1000, radius: 3, color: '#ff4040' })] },

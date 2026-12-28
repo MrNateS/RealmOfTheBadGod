@@ -18,7 +18,7 @@ export class ClientWorld {
     this.stats = stats; this.onEvent = onEvent; this.hp = this.mp = 0; this.fx = 0;
     this.clock = null; this.t = msg.now; this.nextShot = 0; this.pending = []; this.sentAt = 0; this.w = new Writer(64);
     this.moving = false; this.face = 1; this.walk = 0; this.firedAt = -1e9;
-    this.dashes = DASH.max; this.dashAt = 0; this.dashDir = [0, 0]; this.trail = [];
+    this.dashes = DASH.max; this.dashAt = 0; this.dodgeUntil = 0; this.dashDir = [0, 0]; this.trail = [];
   }
   get playing() { return this.clock !== null; }
 
@@ -82,7 +82,8 @@ export class ClientWorld {
   dash(now, dx, dy) {
     if (!this.playing || this.dashReady(now) < 1 || this.dashLeft > 0 || this.fx & FX.PARALYZED) return false;
     this.dashes = this.dashReady(now) - 1;
-    const len = Math.hypot(dx, dy) || 1; this.dashDir = [dx / len, dy / len]; this.dashAt = now; this.dashLeft = DASH.tiles; return true;
+    const len = Math.hypot(dx, dy) || 1; this.dashDir = [dx / len, dy / len]; this.dashAt = now; this.dashLeft = DASH.tiles; this.dodgeUntil = this.t + DASH.safe;
+    this.sentAt = -1e9; return true;   // report at once, so the server knows where the dash began
   }
 
   /** Move, shoot and advance everything to this moment. Returns an input packet when one is due. */
@@ -97,7 +98,7 @@ export class ClientWorld {
       this.walk += dt * 9;
     }
     if (this.dashLeft > 0) {
-      const d = Math.min(this.dashLeft, DASH.tiles * dt * 1000 / DASH.ms); this.dashLeft -= d;
+      const d = Math.min(this.dashLeft, DASH.tiles * dt * 1000 / DASH.ms); this.dashLeft -= d; if (this.dashLeft <= 0) this.sentAt = -1e9;
       this.trail.push({ x: this.x, y: this.y, at: now });
       [this.x, this.y] = slide(this.map, this.x, this.y, this.dashDir[0] * d, this.dashDir[1] * d);
     }
@@ -140,7 +141,7 @@ export class ClientWorld {
       s.px = s.x + s.c * d - s.s * w; s.py = s.y + s.s * d + s.c * w;
       let hit = false;
       if (s.ours) { if (!s.pierce) for (const e of foes) { const r = e.def.size * 0.45 + s.r; if ((e.x - s.px) ** 2 + (e.y - s.py) ** 2 < r * r) { hit = true; break; } } }
-      else if ((this.x - s.px) ** 2 + (this.y - s.py) ** 2 < (0.2 + s.r) ** 2) hit = true;
+      else if (t > this.dodgeUntil && (this.x - s.px) ** 2 + (this.y - s.py) ** 2 < (0.2 + s.r) ** 2) hit = true;
       if (!hit) this.shots[n++] = s;
     }
     this.shots.length = n;

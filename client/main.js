@@ -16,7 +16,7 @@ const KEY = 'badgod.token';
 const SEAL = 'badgod.save';
 const saved = { get(k = KEY) { try { return localStorage.getItem(k); } catch { return null; } }, set(v, k = KEY) { try { localStorage.setItem(k, v); } catch { /* private window: play as a new guest each time */ } } };
 function connect() {
-  ui.notice('Realm of the Bad God', 'Connecting...');
+  ui.notice('Domain of the Rad Deity', 'Connecting...');
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`); ws.binaryType = 'arraybuffer';
   ws.onopen = () => send({ t: 'login', token: saved.get() ?? undefined });
   ws.onmessage = (e) => { down += e.data.byteLength ?? e.data.length; if (typeof e.data === 'string') receive(JSON.parse(e.data)); else world?.frame(e.data, performance.now()); };
@@ -94,7 +94,7 @@ function heading() {
 /** Dash the way you are walking, or toward the cursor when standing still. */
 function dash() {
   let [x, y] = heading(); if (!x && !y) { const [ax, ay] = view.pick(mouse.x, mouse.y); x = ax - world.x; y = ay - world.y; }
-  if (world.dash(performance.now(), x, y)) { send({ t: 'dash' }); sfx.play('dash'); }
+  if (world.dash(performance.now(), x, y)) { send({ t: 'dash', at: world.t }); sfx.play('dash'); }
 }
 let skillAt = 0;
 function skill() { const now = performance.now(); if (!world || now - skillAt < 250) return; skillAt = now; const [x, y] = view.pick(mouse.x, mouse.y); send({ t: 'ability', x, y }); }

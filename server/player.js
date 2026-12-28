@@ -22,7 +22,7 @@ export class Player {
     Object.assign(this, { level, xp, fameXp, pots, equip, inv, hpPots, mpPots });
     this.fx = 0; this.fxUntil = new Map(); this.hits = []; this.known = new Map(); this.seenTick = 0;
     this.refresh(); this.hp = this.max[0]; this.mp = this.max[1];
-    this.savedAt = game.now; this.bag = null; this.bagRev = 0; this.jsonBudget = 40; this.nextAbility = 0; this.tpAt = 0; this.dashes = DASH.max; this.dashAt = 0; this.portalAt = 0;
+    this.savedAt = game.now; this.bag = null; this.bagRev = 0; this.jsonBudget = 40; this.nextAbility = 0; this.tpAt = 0; this.dashes = DASH.max; this.dashAt = 0; this.dodgeAt = -1e9; this.portalAt = 0;
     this.fireByte = 255; this.firingUntil = 0; this.chatAt = 0;
   }
   data() { const { level, xp, fameXp, pots, equip, inv, hpPots, mpPots } = this; return { level, xp, fameXp, pots, equip, inv, hpPots, mpPots }; }
@@ -161,6 +161,8 @@ export class Player {
   }
 
   // -------------------------------------------------------------- damage ---
+  /** Was this moment inside a dash? */
+  dodging(t) { return t >= this.dodgeAt && t <= this.dodgeAt + DASH.safe; }
   hurt(a, by) {
     const now = this.game.now;
     if (this.gone || now < this.safeUntil || this.world.safe) return;
@@ -192,11 +194,13 @@ export class Player {
     this.world.newVolleys.push({ a: { id: SPELL_VOLLEY }, x: this.x, y: this.y, pa: 0, t: this.game.now });
   }
   /** Allow one burst of extra distance. The browser does the moving; input() still checks it. */
-  dash() {
+  dash(t) {
     const now = this.game.now;
     const have = Math.min(DASH.max, this.dashes + (now - this.dashAt) / DASH.wait);
     if (have < 0.85 || this.fx & FX.PARALYZED) return false;   // a little under 1, to allow for uneven networks
-    this.dashes = have - 1; this.dashAt = now; this.credit += DASH.tiles; return true;
+    this.dashes = have - 1; this.dashAt = now; this.credit += DASH.tiles;
+    // Timed on the browser's clock, like every hit, so a slow connection does not shorten the protection.
+    this.dodgeAt = Number.isFinite(t) ? clamp(t, now - MAX_REWIND_MS, now) : this.viewT; return true;
   }
   ability(x, y) {
     const it = ITEMS[this.equip[1]], now = this.game.now, w = this.world;

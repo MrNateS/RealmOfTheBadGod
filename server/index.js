@@ -53,5 +53,5 @@ wss.on('connection', (ws, req) => {
 setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) ws.terminate(); else { ws.alive = false; ws.ping(); } } }, 30000).unref();
 
 game.start();
-http.listen(PORT, () => console.log(`Realm of the Bad God is running at http://localhost:${PORT}`));
+http.listen(PORT, () => console.log(`Domain of the Rad Deity is running at http://localhost:${PORT}`));
 for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, async () => { http.close(); await game.stop(); setTimeout(() => process.exit(0), 200); });
