@@ -46,6 +46,9 @@ export const UT = {
   crown: add({ kind: 'ring', slot: 3, name: 'Crown of the Bad God', desc: 'Taken from his head.', bonus: { hp: 80, att: 6, def: 6, dex: 6 } }),
 };
 
+// Shape of the wizard's burst; damage comes from the item.
+export const SPELL_SHOT = { arc: 360, speed: 12, life: 420, size: 0.6, wave: 0 };
+
 export const byKind = (kind, tier) => ITEMS.find((i) => i.kind === kind && i.tier === tier)?.id;
 export const GEAR_KINDS = ['staff', 'wand', 'sword', 'robe', 'heavy', 'spell', 'tome', 'helm', 'ring'];
 /** Can this class wear the item in the given equipment slot? */

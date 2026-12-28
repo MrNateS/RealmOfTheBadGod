@@ -11,6 +11,7 @@ export const VAULT_SIZE = 16;
 export const CHAR_SLOTS = 2;
 export const CLOSE_MS = 120000;    // realm closing countdown
 export const MAX_REWIND_MS = 500;  // how far behind the server a browser may be
+export const PLAYER_GRACE_MS = 2500;  // no damage right after arriving
 
 export const KIND = { PLAYER: 0, ENEMY: 1, PORTAL: 2, BAG: 3 };
 
