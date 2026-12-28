@@ -60,7 +60,7 @@ const on = {
   bag(m) { if (m.items && !ui.bag) sfx.play('loot'); ui.setBag(m.items); },
   pos(m) { if (world) { world.x = m.x; world.y = m.y; } },
   score(m) { ui.setScore(m.pct, m.closing, 'realm'); },
-  beacon(m) { if (world) world.on[m.i] = true; },
+  beacon(m) { if (world) { world.on[m.i] = true; world.map.beacons[m.i].freedAt = performance.now(); } },
   boss(m) { ui.setBoss(m.b); },
   quest(m) { quest = m.q; },
   chat(m) { ui.log(m, m.from === name); if (m.id && world) { const e = world.ents.get(m.id); if (e) { e.said = m.text; e.saidAt = performance.now(); } } },
@@ -246,7 +246,7 @@ export function draw(now) {
 
   watchPlace(now, dt);
   const W = world, t = W.t, g = view.g; view.begin(W.x, W.y, now / 1000, dt);
-  W.map.beacons.forEach((b, i) => { if (Math.hypot(b.x - W.x, b.y - W.y) < VIEW_R) { view.shadow(b.x, b.y, 1.6); view.stand('beacon', b.x, b.y, 2.2, { tint: W.on[i] ? '#ffffff' : '#70707f' }); } });
+  W.map.beacons.forEach((b, i) => { if (Math.hypot(b.x - W.x, b.y - W.y) < VIEW_R) view.beacon(b.x, b.y, W.on[i], now); });
   for (const b of W.bombs) { const k = Math.min(1, (t - b.t) / b.a.life); if (k < 0) continue; if (k < 1) { view.disc(b.x, b.y, b.a.radius, b.a.color, 0.22, true); view.disc(b.x, b.y, b.a.radius * k, b.a.color, 0.3, true); } else view.disc(b.x, b.y, b.a.radius * 1.1, '#ffffff', 0.5); }
   let near = null, nd = 2.6;
   const people = [];

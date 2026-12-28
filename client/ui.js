@@ -166,7 +166,9 @@ export class UI {
     if (big) g.setTransform(k, 0, 0, k, 0, 0); else { g.translate(S / 2, S / 2); g.rotate(-yaw); g.scale(k, k); g.translate(-w.x, -w.y); }
     g.drawImage(this.chart, 0, 0); g.drawImage(this.fog, 0, 0);
     const dot = (x, y, r, col) => { g.fillStyle = '#1a1628'; g.beginPath(); g.arc(x, y, (r + 1.5) / k, 0, 7); g.fill(); g.fillStyle = col; g.beginPath(); g.arc(x, y, r / k, 0, 7); g.fill(); };
-    m.beacons.forEach((b, i) => { dot(b.x, b.y, big ? 7 : 5, w.on[i] ? '#7fe8ff' : '#6f6a80'); if (big) { g.font = `bold ${11.5 / k}px sans-serif`; g.textAlign = 'center'; g.lineWidth = 4 / k; g.strokeStyle = '#1a1628'; g.fillStyle = '#fff'; const n = BIOMES[b.biome].name; g.strokeText(n, b.x, b.y - 13 / k); g.fillText(n, b.x, b.y - 13 / k); } });
+    m.beacons.forEach((b, i) => {
+      if (w.on[i]) { const r = (big ? 36 : 20) * (1 + 0.1 * Math.sin(performance.now() / 700)) / k, glow = g.createRadialGradient(b.x, b.y, 0, b.x, b.y, r); glow.addColorStop(0, '#c8f7ffe6'); glow.addColorStop(0.4, '#7fe8ff80'); glow.addColorStop(1, '#7fe8ff00'); g.fillStyle = glow; g.beginPath(); g.arc(b.x, b.y, r, 0, 7); g.fill(); }
+      dot(b.x, b.y, big ? 7 : 5, w.on[i] ? '#c8f7ff' : '#6f6a80'); if (big) { g.font = `bold ${11.5 / k}px sans-serif`; g.textAlign = 'center'; g.lineWidth = 4 / k; g.strokeStyle = '#1a1628'; g.fillStyle = '#fff'; const n = BIOMES[b.biome].name; g.strokeText(n, b.x, b.y - 13 / k); g.fillText(n, b.x, b.y - 13 / k); } });
     if (!big) for (const e of w.ents.values()) if (e.id !== w.you && e.kind !== 3) dot(e.x, e.y, 2, ['#ffe27a', '#ff6a5a', '#c78bff'][e.kind]);
     if (quest) dot(quest.x, quest.y, big ? 8 : 4, '#ff5a4a');
     dot(w.x, w.y, big ? 7 : 4, '#ffffff');
@@ -197,7 +199,7 @@ export class UI {
     const body = el('div', { className: 'pages' }), bar = el('nav', { className: 'tabs', ariaLabel: 'Menu' });
     const show = (name) => { for (const x of [...bar.children, ...body.children]) x.classList.toggle('on', x.dataset.tab === name); for (const b of bar.children) b.ariaCurrent = b.dataset.tab === name ? 'page' : null; };
     for (const name of Object.keys(tabs)) if (tabs[name]) { const b = el('button', { textContent: name, onclick: () => show(name) }), page = el('section', { className: 'page' }, ...tabs[name]()); b.dataset.tab = page.dataset.tab = name; bar.append(b); body.append(page); }
-    kids.push(bar, body, el('footer', {}, el('span', { textContent: `Playing as ${m.name}. ${m.fame} fame, ${countStars(m.best)} stars. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 2.4.1.` }), el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })));
+    kids.push(bar, body, el('footer', {}, el('span', { textContent: `Playing as ${m.name}. ${m.fame} fame, ${countStars(m.best)} stars. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 2.4.2.` }), el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })));
     show('Play'); this.sheet(...kids);
   }
   death(m, back) {

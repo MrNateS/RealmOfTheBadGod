@@ -156,6 +156,12 @@ export class Renderer {
   }
   /** The plain oval under things. It gives way to the shadow the sun or moon casts, so nothing has two. */
   shadow(x, y, size) { const a = 0.28 * (1 - (this.filters.casts ? 1 : this.lights.sun)); if (a > 0.01) this.push('shadow', x, y, 0.03, 1, size, size * 0.6, 0, 0, BLACK, -a, false, IS.SHADOW); }
+  /** A beacon, grey until its guardian falls. A free one stands in a slowly breathing pool of light, with the lighting on or off. */
+  beacon(x, y, on, now) {
+    this.shadow(x, y, 1.6);
+    if (on) { const k = 1 + 0.05 * Math.sin(now / 700); for (const [r, a] of [[2.3, 0.1], [1.6, 0.13], [0.95, 0.2]]) this.disc(x, y - 0.1, r * k, BEACON, a); }
+    this.stand('beacon', x, y, 2.2, { tint: on ? '#ffffff' : '#70707f', flash: on ? 0.16 + 0.12 * Math.sin(now / 700) : 0 });
+  }
   shot(name, x, y, size, turn, color, ours) { this.push(name, x, y, 0.45, 1, size, size, turn, 0, rgb(color), 1, false, ours ? IS.OUR_SHOT : IS.ENEMY_SHOT); }
   spark(x, y, z, size, color, alpha) { this.push('dot', x, y, z, 0, size, size, 0, 0, rgb(color), -alpha, false, IS.MARK); }
   /** A tiny bright particle, which stays bright in the dark. */
@@ -178,4 +184,5 @@ export class Renderer {
     const k = -this.camera.position.y / V.y; return [this.camera.position.x + V.x * k, this.camera.position.z + V.z * k];
   }
 }
+export const BEACON = '#7fe8ff';
 const V = new THREE.Vector3(), BLACK = [0, 0, 0];

@@ -97,6 +97,12 @@ export class Lights {
       else if (e.kind === KIND.ENEMY && now - (e.litAt ?? -1e9) < 220) this.add(e.x, e.y, 0.7, (1.6 + e.def.size) * s.reach, e.litBy, s.power * (1 - (now - e.litAt) / 220));
     }
     for (let i = 0; i < v.props.length; i += 3) { const g = GLOW[v.props[i].sprite]; if (g) this.add(v.props[i + 1], v.props[i + 2], 0.7, g[1], g[0], g[2] * (0.35 + 0.65 * night) * (0.93 + 0.07 * Math.sin(now / 130 + i * 7))); }
+    // A free beacon shines, most of all at night and in the moment it is freed, and sends sparks up.
+    W.map.beacons?.forEach((b, i) => {
+      if (!W.on[i] || !near(b.x, b.y)) return; const burst = Math.max(0, 1 - (now - (b.freedAt ?? -1e9)) / 1600), breath = 0.93 + 0.07 * Math.sin(now / 700);
+      this.add(b.x, b.y, 1.2, 7.5 + 5 * burst, '#7fe8ff', (0.6 + 0.8 * night + 1.6 * burst) * breath);
+      if (Math.random() < dt * (5 + 70 * burst)) { const a = Math.random() * 6.283, r = 0.3 + Math.random() * 0.6; this.fleck(b.x + Math.cos(a) * r, b.y + Math.sin(a) * r, 0.2, 0, 0, 0.7 + Math.random() * 0.6 + 2 * burst, 1.7, 0.1, '#bff4ff', 0); }
+    });
     for (const b of W.bombs) {
       const k = Math.min(1, (t - b.t) / b.a.life); if (k < 0) continue;
       if (k < 1) this.add(b.x, b.y, 0.4, (b.a.radius * 0.7 + 1) * (0.7 + 0.6 * k), b.a.color, s.power * (0.25 + 0.6 * k * k)); else { const f = 1 - (t - b.t - b.a.life) / 250; this.add(b.x, b.y, 0.6, b.a.radius * 1.9, b.a.color, s.power * 2 * f); }
