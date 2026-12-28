@@ -31,6 +31,14 @@ The server decides every hit, kill and item. The browser only reports movement, 
 
 Up to 18 computer-controlled players share the world, and are marked "AI" by their names and in chat. Each has its own personality: some help, some hunt alone, some only talk in the Hearth. They move, shoot, loot, level and die by the same rules as everyone else. They are only there while a person is online, and make room as more people join. Their chat is written lines and simple keyword matching (`server/talk.js`), with no outside service.
 
+## Radio
+
+Ten stations, one per artist (`client/stations.js`). What a station plays depends only on the clock, so everyone hears the same thing and nothing is sent about it. `,` and `.` change station and `P` turns it off. A browser downloads a song the first time it plays, about 1 MB, and then keeps it.
+
+The songs are from the Free Music Archive under CC BY 4.0 or CC0. CC BY requires credit, so keep the credits page, which `npm run build` writes from the station list. To add a song, encode it as Opus in WebM and add it to the list:
+
+    ffmpeg -i song.mp3 -map_metadata -1 -af loudnorm=I=-17:TP=-1.5:LRA=11,aresample=48000 -ac 2 -c:a libopus -b:a 48k client/public/radio/<station>-<number>.webm
+
 ## Saves
 
 The game keeps its accounts in memory and writes changes in batches (`server/db.js`), to Postgres when `DATABASE_URL` is set and otherwise to one local file. Each browser also keeps a signed copy of its own account. If the database is ever lost, the game restores the account from that copy; the signature stops anyone from editing it.

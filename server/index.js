@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import zlib, { brotliCompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { extname, join, normalize } from 'node:path';
@@ -30,9 +31,24 @@ async function asset(path) {
   if (LIVE) files.set(path, f);
   return f;
 }
+/** Radio songs come straight off the disk in pieces, and browsers keep them for good. */
+async function song(req, res, path) {
+  const size = (await stat(path).catch(() => null))?.size;
+  if (!size) { res.statusCode = 404; return res.end('Not found'); }
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+  let start = 0, end = size - 1;
+  if (m && (m[1] || m[2])) { if (m[1]) { start = +m[1]; if (m[2]) end = Math.min(end, +m[2]); } else start = Math.max(0, size - m[2]); }
+  const headers = { 'content-type': 'audio/webm', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' };
+  if (start > end) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end(); }
+  res.writeHead(m ? 206 : 200, { ...headers, 'content-length': end - start + 1, ...(m && { 'content-range': `bytes ${start}-${end}/${size}` }) });
+  if (req.method === 'HEAD') return res.end();
+  const file = createReadStream(path, { start, end });
+  file.on('error', () => res.destroy()); res.on('close', () => file.destroy()); file.pipe(res);
+}
 const http = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x').pathname;
   if (url === '/health') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify(game.health())); }
+  if (/^\/radio\/[a-z0-9-]+\.webm$/.test(url)) return song(req, res, join(PUBLIC, url));
   const f = await asset(normalize(url === '/' ? '/index.html' : url)).catch((err) => { console.error('could not serve', url, err.message); return null; });
   if (!f) { res.statusCode = 404; return res.end('Not found'); }
   const headers = { etag: f.tag, 'cache-control': 'no-cache', vary: 'accept-encoding', 'x-content-type-options': 'nosniff' };

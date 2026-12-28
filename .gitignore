@@ -1,4 +1,5 @@
 node_modules/
 client/public/bundle.js
+client/public/credits.html
 client/public/bundle.js.map
 data/
