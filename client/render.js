@@ -3,13 +3,14 @@ import { TILES, PROPS, isWall, tileAt } from '../shared/tiles.js';
 import { VIEW_R } from '../shared/constants.js';
 import { atlas, buildAtlas, FRAMES, ATLAS } from './sprites.js';
 import { Filters } from './filters.js';
+import { Lights } from './light.js';
 
 // The look: pixel-art figures standing in a small 3D world, each edged with a dark shade
 // of its own color. Everything that moves is drawn in one instanced call, so hundreds of
 // figures cost about as much as one.
 const MAX = 6000, STRIDE = 16, VIEW = VIEW_R + 2;
 // What each sprite is, so a look can treat them differently (see filters.js).
-export const IS = { SCENERY: 0, FIGURE: 1, ENEMY_SHOT: 2, OUR_SHOT: 3, SHADOW: 4, MARK: 5, DANGER: 6 };
+export const IS = { SCENERY: 0, FIGURE: 1, ENEMY_SHOT: 2, OUR_SHOT: 3, SHADOW: 4, MARK: 5, DANGER: 6, FLECK: 7 };
 const MAX_WALLS = 3200, PALETTE = 128;
 const tmp = new THREE.Color();
 const colors = new Map();
@@ -35,7 +36,7 @@ export class Renderer {
     const tex = new THREE.CanvasTexture(atlas); tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.flipY = false; tex.colorSpace = THREE.NoColorSpace;
     this.uniforms.uAtlas = { value: tex };
     this.makeGround(); this.makeWalls(); this.makeSprites();
-    this.filters = new Filters(this);
+    this.filters = new Filters(this); this.lights = new Lights(this, this.filters);
     this.resize(); addEventListener('resize', () => this.resize());
   }
   resize() {
@@ -155,6 +156,8 @@ export class Renderer {
   shadow(x, y, size) { this.push('shadow', x, y, 0.03, 1, size, size * 0.6, 0, 0, BLACK, -0.28, false, IS.SHADOW); }
   shot(name, x, y, size, turn, color, ours) { this.push(name, x, y, 0.45, 1, size, size, turn, 0, rgb(color), 1, false, ours ? IS.OUR_SHOT : IS.ENEMY_SHOT); }
   spark(x, y, z, size, color, alpha) { this.push('dot', x, y, z, 0, size, size, 0, 0, rgb(color), -alpha, false, IS.MARK); }
+  /** A tiny bright particle, which stays bright in the dark. */
+  fleck(x, y, z, size, color, alpha) { this.push('dot', x, y, z, 0, size, size, 0, 0, rgb(color), -alpha, false, IS.FLECK); }
   /** Filled warning circle or ring of dots on the ground. */
   disc(x, y, r, color, alpha, danger) { this.push('shadow', x, y, 0.05, 1, r * 2, r * 2, 0, 0, rgb(color), -alpha, false, danger ? IS.DANGER : IS.MARK); }
 
@@ -162,7 +165,7 @@ export class Renderer {
     this.sprites.geometry.instanceCount = this.n;
     this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.n * STRIDE); this.buf.needsUpdate = true;
     this.kinds.clearUpdateRanges(); this.kinds.addUpdateRange(0, this.n); this.kinds.needsUpdate = true;
-    if (this.filters.look) this.filters.render(); else this.gl.render(this.scene, this.camera);
+    if (this.filters.on) this.filters.render(); else this.gl.render(this.scene, this.camera);
   }
   /** World position to screen pixels. */
   project(x, y, z = 0) { V.set(x, z, y).project(this.camera); return [(V.x + 1) / 2 * this.w, (1 - V.y) / 2 * this.h]; }

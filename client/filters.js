@@ -142,7 +142,7 @@ export const FILTERS = {
 };
 
 const quad = new THREE.PlaneGeometry(2, 2);
-const target = (w, h, extra) => { const t = new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { depthBuffer: false, ...extra }); t.texture.generateMipmaps = false; return t; };
+const target = (w, h, extra) => { const t = new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { depthBuffer: false, ...extra }); t.texture.generateMipmaps = false; return t; };
 
 export class Filters {
   constructor(view) {
@@ -169,13 +169,16 @@ export class Filters {
   /** Switch to a look from looks.js, or null for the plain picture. */
   set(look) {
     this.look = look; this.amount = 1; this.chain = look ? this.build(look) : [];
-    if (!look) this.free(); else if (!this.a) this.make();
+    this.refresh();
   }
+  /** The extra pictures are only kept while a look or the lighting needs them. */
+  get on() { return !!(this.look || this.view.lights?.style); }
+  refresh() { if (!this.on) this.free(); else if (!this.a) this.make(); }
   make() {
     const v = this.view, w = Math.round(v.w * v.ratio), h = Math.round(v.h * v.ratio), q = [Math.ceil(w / 4), Math.ceil(h / 4)];
     this.raw = target(w, h, { depthBuffer: true, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
     this.marks = target(w, h, { depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    this.a = target(w, h); this.b = target(w, h); this.s1 = target(...q); this.s2 = target(...q); this.g1 = target(...q); this.g2 = target(...q);
+    this.lit = target(w, h); this.lamp = target(w / 2, h / 2, { type: THREE.HalfFloatType }); this.a = target(w, h); this.b = target(w, h); this.s1 = target(...q); this.s2 = target(...q); this.g1 = target(...q); this.g2 = target(...q);
     this.u.R.value.set(w, h); this.u.S.value = h / 900;
     this.u.tRaw.value = this.raw.texture; this.u.tDepth.value = this.raw.depthTexture; this.u.tMask.value = this.marks.texture; this.u.tSoft.value = this.s1.texture; this.u.tGlow.value = this.g1.texture;
     this.marker ??= this.makeMarker(v.sprites.material);
@@ -186,10 +189,10 @@ export class Filters {
     return new THREE.ShaderMaterial({ uniforms: m.uniforms, side: m.side, transparent: true, blending: THREE.NoBlending,
       vertexShader: m.vertexShader.replace('void main(){', 'attribute float iKind; varying float kind; void main(){ kind=iKind;'),
       fragmentShader: m.fragmentShader.replace('void main(){', 'varying float kind; void main(){ if(kind>3.5&&kind<4.5) discard;')
-        .replace(/gl_FragColor=.*?;/, 'gl_FragColor=kind<.5?vec4(0.,0.,1.,0.):kind<1.5?vec4(0.,1.,0.,0.):kind<2.5?vec4(1.,0.,0.,0.):kind<3.5?vec4(.5,0.,0.,0.):kind<5.5?vec4(0.):vec4(0.,0.,0.,1.);') });
+        .replace(/gl_FragColor=.*?;/, 'gl_FragColor=kind<.5?vec4(0.,0.,1.,0.):kind<1.5?vec4(0.,1.,0.,0.):kind<2.5?vec4(1.,0.,0.,0.):kind<3.5?vec4(.5,0.,0.,0.):kind>6.5?vec4(.15,0.,0.,0.):kind<5.5?vec4(0.):vec4(0.,0.,0.,1.);') });
   }
-  free() { for (const k of ['raw', 'marks', 'a', 'b', 's1', 's2', 'g1', 'g2']) { this[k]?.depthTexture?.dispose(); this[k]?.dispose(); this[k] = null; } }
-  resize() { if (this.look) { this.free(); this.make(); } }
+  free() { for (const k of ['raw', 'marks', 'lit', 'lamp', 'a', 'b', 's1', 's2', 'g1', 'g2']) { this[k]?.depthTexture?.dispose(); this[k]?.dispose(); this[k] = null; } }
+  resize() { if (this.on) { this.free(); this.make(); } }
 
   pass(mat, from, to) { this.u.tSrc.value = from; this.mesh.material = mat; this.view.gl.setRenderTarget(to); this.view.gl.render(this.scene, this.cam); }
   soften(from, one, two, r) {
@@ -206,12 +209,16 @@ export class Filters {
     v.sprites.material = sm; v.walls.material = wm; v.ground.visible = true; gl.setClearColor(bg, 1);
     this.u.VP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.u.IVP.value.copy(this.u.VP.value).invert();
     if (this.chain.some((s) => s.glow)) { this.pass(this.lamps, this.raw.texture, this.g2); this.soften(this.g2.texture, this.g1, this.s2, 9); }
-    let from = this.raw.texture;
+    let from = this.raw.texture; const light = v.lights?.style;
+    if (light) {   // light the frame first, so a look is drawn over the lit picture
+      v.lights.gather(this.lamp); this.u.K.value = 1; this.pass(v.lights.pass, from, this.look ? this.lit : null); if (!this.look) return;
+      from = this.u.tRaw.value = this.lit.texture;
+    }
     this.chain.forEach((s, i) => {
       if (s.soft) this.soften(from, this.s1, this.s2, s.soft);
       const last = i === this.chain.length - 1, to = last ? null : i % 2 ? this.b : this.a;
       this.u.K.value = last ? this.amount : 1; this.pass(s.mat, from, to); from = to?.texture;
     });
-    this.u.K.value = 1; gl.setRenderTarget(null);
+    this.u.K.value = 1; this.u.tRaw.value = this.raw.texture; gl.setRenderTarget(null);
   }
 }

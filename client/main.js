@@ -5,6 +5,7 @@ import { Panels } from './panels.js';
 import { KIND, DEVICE, DASH, FX, FX_NAMES, FX_GOOD, VFX, VIEW_R } from '../shared/constants.js';
 import * as sfx from './sound.js';
 import * as radio from './radio.js';
+import { STYLES } from './light.js';
 import { LOOKS, PLACES, placeLook } from './looks.js';
 import { PORTAL_KEYS, DUNGEONS, BIOMES } from '../shared/enemies.js';
 import { PETS, starColor } from '../shared/progress.js';
@@ -85,6 +86,7 @@ addEventListener('keydown', (e) => {
     case 'KeyP': radio.toggle(); break;
     case 'KeyZ': view.yaw = 0; break;
     case 'KeyL': look(e.shiftKey ? -1 : 1); break;
+    case 'F2': e.preventDefault(); lighting(e.shiftKey ? 1 : 0); break;
     case 'Space': dash(); break;
     case 'KeyR': if (portal) send({ t: 'enter', id: portal.id }); break;
     case 'Escape': if (panels.open) panels.close(); else if (!$('#bigMap').hidden) ui.toggleMap(false); else if (world.info.kind === 'hearth') send({ t: 'quit' }); break;
@@ -154,6 +156,15 @@ function watchPlace(now, dt) {
   place.slow = Math.max(0, place.slow + (dt > 0.045 ? 1 : -1)); if (place.slow < 90) return;
   place.tooSlow = true; place.look = null; F.set(own.look); ui.log({ kind: 'info', text: 'The look of this place was slowing your game down, so it was turned off. You can still pick looks with L.' });
 }
+const LIGHT = 'badgod.light';
+let styleAt = 0;
+/** F2 turns the lighting on and off. While the styles are being compared, Shift + F2 shows the next one. */
+function lighting(step) {
+  if (step) styleAt = (styleAt + (view.lights.style ? 1 : 0)) % STYLES.length;
+  const s = !step && view.lights.style ? null : STYLES[styleAt]; view.lights.set(s); saved.set(s?.key ?? '', LIGHT);
+  caption(s ? `Lighting: ${s.name}` : 'Lighting off', s ? `${styleAt + 1} of ${STYLES.length}. Shift + F2 for the next` : 'Press F2 to turn it on');
+}
+{ const i = STYLES.findIndex((s) => s.key === saved.get(LIGHT)); if (i >= 0) { styleAt = i; view.lights.set(STYLES[i]); } }
 let skillAt = 0;
 function skill() { const now = performance.now(); if (!world || now - skillAt < 250) return; skillAt = now; const [x, y] = view.pick(mouse.x, mouse.y); send({ t: 'ability', x, y }); }
 
@@ -249,6 +260,7 @@ export function draw(now) {
     if (AREA.has(v.type)) view.disc(v.x, v.y, v.r * Math.min(1, k * 2.5), col, 0.3 * (1 - k));
     const n = v.type === VFX.DEATH ? 9 : 14; for (let i = 0; i < n; i++) { const a = i * 2.4, d = v.r * k * (v.type === VFX.DEATH ? 0.9 : 1) * (0.6 + (i % 3) * 0.25); view.spark(v.x + Math.cos(a) * d, v.y + Math.sin(a) * d, 0.3 + k * (1 + (i % 4) * 0.4), 0.14, col, 1 - k); }
   }
+  view.lights.begin(W.info.kind, t); view.lights.attacks(W, now, dt);
   view.end();
 
   g.setTransform(view.ratio, 0, 0, view.ratio, 0, 0); g.clearRect(0, 0, view.w, view.h); g.textAlign = 'center'; g.lineJoin = 'round';
