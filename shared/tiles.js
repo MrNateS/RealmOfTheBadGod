@@ -30,6 +30,23 @@ export const TILES = [
   { key: 'BRASS_WALL', color: '#5c3d24', solid: true, wall: true },
   { key: 'ORCHARD', color: '#3b4a5e' },
   { key: 'ORCHARD_WALL', color: '#22303a', solid: true, wall: true },
+  // Regions
+  { key: 'PALE', color: '#7d8a74' }, { key: 'BRAMBLE', color: '#4a7f52' }, { key: 'DUST', color: '#b98f66' }, { key: 'LEA', color: '#a9b566' }, { key: 'PINE', color: '#3f6d57' },
+  { key: 'CORAL', color: '#d99a96' }, { key: 'KEEL', color: '#8f8a72' }, { key: 'CANDLE', color: '#75707f' }, { key: 'EMBER', color: '#63403c' }, { key: 'GATE', color: '#8a8f98' },
+  { key: 'DARKSEA', color: '#23405c' }, { key: 'FERNMAW', color: '#56682f' }, { key: 'PETAL', color: '#b487a6' }, { key: 'REDROOT', color: '#6b2f3b' }, { key: 'FROST', color: '#b9cbdc' },
+  // Dungeons
+  { key: 'HEDGE', color: '#7f9a5c' }, { key: 'HEDGE_WALL', color: '#2f5a34', solid: true, wall: true },
+  { key: 'SILK', color: '#5d5a63' }, { key: 'SILK_WALL', color: '#d3d0d8', solid: true, wall: true },
+  { key: 'COIL', color: '#8b8558' }, { key: 'COIL_WALL', color: '#3c5a3c', solid: true, wall: true },
+  { key: 'STAIR', color: '#4f3233' }, { key: 'STAIR_WALL', color: '#a3482c', solid: true, wall: true },
+  { key: 'TOMB', color: '#c2a368' }, { key: 'TOMB_WALL', color: '#7c5f34', solid: true, wall: true },
+  { key: 'COURT', color: '#4f8a94' }, { key: 'COURT_WALL', color: '#245163', solid: true, wall: true },
+  { key: 'LEDGER', color: '#7a6f64' }, { key: 'LEDGER_WALL', color: '#4b3a4a', solid: true, wall: true },
+  { key: 'CHOIR', color: '#6d6478' }, { key: 'CHOIR_WALL', color: '#d6c08a', solid: true, wall: true },
+  { key: 'HIVE', color: '#c69a4e' }, { key: 'HIVE_WALL', color: '#7f4d1f', solid: true, wall: true },
+  { key: 'VAULT_ICE', color: '#8fb0cc' }, { key: 'VAULT_WALL', color: '#46618c', solid: true, wall: true },
+  { key: 'UNDER', color: '#4a3047' }, { key: 'UNDER_WALL', color: '#241523', solid: true, wall: true },
+  { key: 'SANCTUM', color: '#d9d2c0' }, { key: 'SANCTUM_WALL', color: '#8c7a4e', solid: true, wall: true },
 ];
 export const T = Object.fromEntries(TILES.map((t, i) => [t.key, i]));
 
@@ -52,6 +69,20 @@ export const PROPS = [
   { key: 'MUSHROOM', sprite: 'mushroom', size: 1.1, solid: true },
   { key: 'GEAR', sprite: 'gear', size: 1.1, solid: true },
   { key: 'LANTERN', sprite: 'lantern', size: 1.4, solid: true },
+  { key: 'PINETREE', sprite: 'pine', size: 2, solid: true },
+  { key: 'CORALTREE', sprite: 'coral', size: 1.3, solid: true },
+  { key: 'WRECK', sprite: 'wreck', size: 1.7, solid: true },
+  { key: 'CANDLES', sprite: 'candles', size: 0.9 },
+  { key: 'VENT', sprite: 'vent', size: 1, solid: true },
+  { key: 'RUBBLE', sprite: 'rubble', size: 1.3, solid: true },
+  { key: 'KELP', sprite: 'kelp', size: 1.5 },
+  { key: 'GIANTFERN', sprite: 'giantFern', size: 1.9, solid: true },
+  { key: 'BLOOM', sprite: 'bloom', size: 1.5, solid: true },
+  { key: 'REDTREE', sprite: 'redTree', size: 1.8, solid: true },
+  { key: 'RUNESTONE', sprite: 'runestone', size: 1.5, solid: true },
+  { key: 'WEB', sprite: 'web', size: 1.1 },
+  { key: 'URN', sprite: 'urn', size: 0.9, solid: true },
+  { key: 'STALL', sprite: 'stall', size: 1.6, solid: true },
 ];
 export const P = Object.fromEntries(PROPS.map((p, i) => [p?.key ?? 'NONE', i]));
 

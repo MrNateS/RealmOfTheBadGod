@@ -1,6 +1,8 @@
 // Enemy and boss definitions. Attacks are registered in ATTACKS and referred to
 // by index on the network, so both sides must load the same version of this file.
 import { FX } from './constants.js';
+import { addRegions, MORE_BIOMES } from './regions.js';
+import { addDepths, MORE_DUNGEONS } from './depths.js';
 
 export const ATTACKS = [];
 /**
@@ -171,7 +173,7 @@ enemy('captain', { name: 'Captain Drownbeard', role: 'boss', lvl: 5, hp: 1500, x
     { at: 1, say: 'Who let the tide in?', attacks: [hit(1100, { n: 3, arc: 30, dmg: 16, speed: 7, life: 1000, sprite: 'slash', color: '#ffffff' }), hit(2800, { dmg: 24, bomb: true, life: 1200, radius: 2, color: '#ff9040' })], spawn: { key: 'pirate', n: 2, every: 8000, max: 4 } },
     { at: 0.4, say: 'Load the big one!', ai: 'charge', attacks: [hit(800, { n: 5, arc: 60, dmg: 16, speed: 7, life: 1000, sprite: 'ball', color: '#ffd060' })] },
   ],
-  loot: [gear(1, 3, 1), gear(1, 3, 0.5), pot('any', 0.25), ut('cutlass', 0.03), heal(1)] });
+  loot: [gear(1, 3, 1), gear(1, 3, 0.5), pot('any', 0.25), ut('cutlass', 0.03), ut('egg', 0.04), heal(1)] });
 // --- The Glimmerdeep ---------------------------------------------------------------
 enemy('mote', { name: 'Loose Mote', lvl: 20, hp: 300, xp: 120, speed: 4, ai: 'wander', group: [3, 5], attacks: [hit(1600, { n: 4, arc: 360, dmg: 50, speed: 5, life: 1300, sprite: 'ball', color: '#ffff90' }, { mode: 'random' })], loot: [heal()] });
 enemy('spriteQueen', { name: 'Ysmera, Queen of Motes', role: 'boss', lvl: 20, hp: 14000, xp: 3000, def: 14, size: 2.6, speed: 2.4, group: [1, 1],
@@ -237,25 +239,36 @@ enemy('radDeity', { name: 'The Rad Deity', role: 'boss', lvl: 20, hp: 45000, xp:
     { at: 0.42, say: 'I made this place. I can unmake you in it.', ai: 'chase', speed: 2.6, attacks: [hit(750, { n: 9, arc: 110, dmg: 88, speed: 6.5, life: 1500, sprite: 'fire', color: '#ffb040', ...weak }), hit(2600, { dmg: 150, bomb: true, life: 900, radius: 3.2, color: '#ff4040' })] },
     { at: 0.18, say: 'FINE. ALL OF YOU, THEN.', ai: 'chase', speed: 3.6, attacks: [hit(520, { n: 5, arc: 50, dmg: 92, speed: 8, life: 1300, sprite: 'fire', size: 0.7, color: '#ff5030' }), hit(1500, { n: 18, arc: 360, dmg: 78, speed: 5.5, life: 2200, sprite: 'star', color: '#ffffff', ...daze })], spawn: { key: 'zealot', n: 4, every: 7000, max: 8 } },
   ],
-  loot: [gear(5, 6, 1), gear(6, 6, 0.4), pot('any', 1), pot('any', 1), pot('hp', 0.5), pot('mp', 0.5), ut('crown', 0.06), heal(1)] });
+  loot: [gear(5, 6, 1), gear(6, 6, 0.4), pot('any', 1), pot('any', 1), pot('hp', 0.5), pot('mp', 0.5), ut('crown', 0.06), ut('invite', 0.12), ut('egg', 0.15), heal(1)] });
+
+const kit = { enemy, hit, gear, pot, ut, heal, guardian };
+addRegions(kit); addDepths(kit);
 
 export const BIOME_ENEMIES = {};
 for (const e of ENEMIES) if (e.biome) (BIOME_ENEMIES[e.biome] ??= []).push(e);
 
+// lvl: when it starts to suit you. at: where it sits on the island, from 0 to 1.
 export const BIOMES = [
-  { key: 'beach', name: 'Driftshore', tile: 'SAND' },
-  { key: 'forest', name: 'Fernwood', tile: 'GRASS', guard: 'guardForest' },
-  { key: 'plains', name: 'Windmere', tile: 'PLAINS', guard: 'guardPlains' },
-  { key: 'desert', name: 'Scorch Flats', tile: 'DESERT', guard: 'guardDesert' },
-  { key: 'sprite', name: 'Glasswood', tile: 'SPRITE', guard: 'guardSprite' },
-  { key: 'hallow', name: 'Gourdmoor', tile: 'HALLOW', guard: 'guardHallow' },
+  { key: 'beach', name: 'Driftshore', tile: 'SAND', lvl: 1, at: [0.5, 0.9] },
+  { key: 'forest', name: 'Fernwood', tile: 'GRASS', guard: 'guardForest', lvl: 4, at: [0.42, 0.74] },
+  { key: 'plains', name: 'Windmere', tile: 'PLAINS', guard: 'guardPlains', lvl: 8, at: [0.505, 0.63] },
+  { key: 'desert', name: 'Scorch Flats', tile: 'DESERT', guard: 'guardDesert', lvl: 14, at: [0.6, 0.52] },
+  { key: 'sprite', name: 'Glasswood', tile: 'SPRITE', guard: 'guardSprite', lvl: 20, at: [0.335, 0.4] },
+  { key: 'hallow', name: 'Gourdmoor', tile: 'HALLOW', guard: 'guardHallow', lvl: 20, at: [0.5, 0.415] },
+  ...MORE_BIOMES,
 ];
+const at = (key) => BIOMES.findIndex((b) => b.key === key);
+/** Pairs of regions joined by a road. */
+export const ROADS = ['beach-forest', 'beach-pale', 'forest-pale', 'forest-plains', 'forest-bramble', 'pale-dust', 'plains-dust', 'bramble-lea', 'bramble-pine', 'plains-pine', 'plains-desert', 'dust-desert', 'dust-keel',
+  'lea-coral', 'pine-sprite', 'pine-hallow', 'desert-hallow', 'desert-candle', 'keel-gate', 'coral-sprite', 'sprite-hallow', 'hallow-candle', 'candle-gate', 'hallow-ember',
+  'coral-darksea', 'sprite-fernmaw', 'ember-fernmaw', 'ember-redroot', 'candle-redroot', 'gate-petal', 'redroot-petal', 'ember-frost', 'darksea-fernmaw'].map((r) => r.split('-').map(at));
 export const DUNGEONS = {
-  grotto: { name: "Smugglers' Grotto", boss: 'captain', mobs: ['pirate', 'gunner', 'caveBat', 'brawler'], per: [3, 6], floor: 'CAVE', wall: 'CAVE_WALL', prop: 'BARREL', rooms: 6 },
-  glimmer: { name: 'The Glimmerdeep', boss: 'spriteQueen', mobs: ['mote', 'flicker', 'spriteArcher'], per: [4, 7], floor: 'DREAM', wall: null, prop: 'CRYSTAL', rooms: 7 },
-  ossuary: { name: 'The Sunken Ossuary', boss: 'varn', mobs: ['bones', 'mummy', 'lairKnight', 'ghoul'], per: [4, 7], floor: 'CRYPT', wall: 'CRYPT_WALL', prop: 'GRAVE', rooms: 8 },
-  cellar: { name: 'The Mulch Cellar', boss: 'mulch', mobs: ['grub', 'mulchling', 'sporecap', 'beetle'], per: [3, 6], floor: 'LOAM', wall: 'LOAM_WALL', prop: 'MUSHROOM', rooms: 6 },
-  foundry: { name: 'The Brass Foundry', boss: 'overseer', mobs: ['cog', 'automaton', 'furnace'], per: [3, 6], floor: 'BRASS', wall: 'BRASS_WALL', prop: 'GEAR', rooms: 7 },
-  orchard: { name: 'The Midnight Orchard', boss: 'widow', mobs: ['crow', 'reaper', 'wisp', 'jackling'], per: [4, 7], floor: 'ORCHARD', wall: 'ORCHARD_WALL', prop: 'LANTERN', rooms: 8 },
+  grotto: { name: "Smugglers' Grotto", boss: 'captain', mobs: ['pirate', 'gunner', 'caveBat', 'brawler'], per: [3, 6], floor: 'CAVE', wall: 'CAVE_WALL', prop: 'BARREL', rooms: 6, lvl: 3, tint: '#c99a6a' },
+  glimmer: { name: 'The Glimmerdeep', boss: 'spriteQueen', mobs: ['mote', 'flicker', 'spriteArcher'], per: [4, 7], floor: 'DREAM', wall: null, prop: 'CRYSTAL', rooms: 7, lvl: 20, tint: '#ffb0f0' },
+  ossuary: { name: 'The Sunken Ossuary', boss: 'varn', mobs: ['bones', 'mummy', 'lairKnight', 'ghoul'], per: [4, 7], floor: 'CRYPT', wall: 'CRYPT_WALL', prop: 'GRAVE', rooms: 8, lvl: 20, tint: '#9fd8c8' },
+  cellar: { name: 'The Mulch Cellar', boss: 'mulch', mobs: ['grub', 'mulchling', 'sporecap', 'beetle'], per: [3, 6], floor: 'LOAM', wall: 'LOAM_WALL', prop: 'MUSHROOM', rooms: 6, lvl: 7, tint: '#a8d070' },
+  foundry: { name: 'The Brass Foundry', boss: 'overseer', mobs: ['cog', 'automaton', 'furnace'], per: [3, 6], floor: 'BRASS', wall: 'BRASS_WALL', prop: 'GEAR', rooms: 7, lvl: 15, tint: '#ffc070' },
+  orchard: { name: 'The Midnight Orchard', boss: 'widow', mobs: ['crow', 'reaper', 'wisp', 'jackling'], per: [4, 7], floor: 'ORCHARD', wall: 'ORCHARD_WALL', prop: 'LANTERN', rooms: 8, lvl: 20, tint: '#a0a8ff' },
+  ...MORE_DUNGEONS,
 };
 export const PORTAL_KEYS = ['realm', 'hearth', ...Object.keys(DUNGEONS), 'castle'];

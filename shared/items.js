@@ -75,15 +75,85 @@ Object.assign(UT, {
   bark: add({ kind: 'heavy', slot: 2, name: 'Ironbark Plate', desc: 'It is still growing.', bonus: { def: 16, hp: 90, vit: 10 } }),
 });
 
-// Shape of the wizard's burst; damage comes from the item.
-export const SPELL_SHOT = { arc: 360, speed: 12, life: 420, size: 0.6, wave: 0 };
+// Weapons and skills for the classes that are unlocked by playing.
+const EARNED = {
+  bow: ['Branch Bow', 'Hunting Bow', 'Reinforced Bow', 'Heartwood Bow', 'Farsight Bow', 'Hawkbone Bow', 'Bow of the Last Mile', 'Bow of the Whole Horizon'],
+  dagger: ['Letter Opener', 'Iron Dagger', 'Keen Dagger', 'Asp Dagger', 'Hush Dagger', 'Glassedge Dagger', 'The Quiet Part', 'The Quiet Part, Loudly'],
+  katana: ['Practice Blade', 'Plain Katana', 'Folded Katana', 'Willowcut Katana', 'Stormline Katana', 'Moonrise Katana', 'Katana of One Thought', 'Katana of No Thought'],
+};
+for (let t = 0; t < 8; t++) {
+  add({ kind: 'bow', slot: 0, tier: t, name: EARNED.bow[t], shot: { n: 3, arc: 14, wave: 0, speed: 16, life: 460, size: 0.55, min: 13 + t * 8, max: 22 + t * 12 } });
+  add({ kind: 'dagger', slot: 0, tier: t, name: EARNED.dagger[t], shot: { n: 1, arc: 0, wave: 0, speed: 15, life: 410, size: 0.5, min: 24 + t * 16, max: 44 + t * 23 } });
+  add({ kind: 'katana', slot: 0, tier: t, name: EARNED.katana[t], shot: { n: 1, arc: 0, wave: 0, speed: 14, life: 360, size: 0.7, min: 34 + t * 21, max: 58 + t * 27, pierce: true } });
+}
+/** Skills handled by server/skills.js: the kind is also the name of what it does. */
+const SKILLS = {
+  quiver: [['Barbed Quiver', 'Thorn Quiver', 'Pinning Quiver', 'Quiver of Long Pauses'], (t) => ({ mp: 45 + t * 10, min: 70 + t * 85, max: 100 + t * 120, fxMs: 1400 + t * 400 }), 'Looses one heavy arrow that passes through enemies and holds them in place.'],
+  shield: [['Dented Shield', 'Bell Shield', 'Bastion Shield', 'Shield of Final Warnings'], (t) => ({ mp: 50 + t * 10, min: 40 + t * 45, max: 60 + t * 60, fxMs: 2000 + t * 500 }), 'Bashes everything in front of you. Stunned enemies cannot shoot.'],
+  cloak: [['Dim Cloak', 'Alley Cloak', 'Cloak of Exits', 'Cloak of Nobody'], (t) => ({ mp: 55 + t * 10, ms: 2800 + t * 800 }), 'Makes you invisible. Enemies cannot aim at you.'],
+  scepter: [['Static Scepter', 'Copper Scepter', 'Thunderhead Scepter', 'Scepter of the First Storm'], (t) => ({ mp: 45 + t * 10, min: 60 + t * 75, max: 90 + t * 105, jumps: 4 + t * 2 }), 'Lightning that jumps from enemy to enemy.'],
+  trap: [['Twine Snare', 'Jaw Snare', 'Frost Snare', 'Snare of the Patient'], (t) => ({ mp: 40 + t * 9, dmg: 90 + t * 130, radius: 2.2 + t * 0.3, fxMs: 2500 + t * 500, ms: 15000 }), 'Sets a trap at the cursor. It bursts when something steps near and slows whatever survives. Up to three at once.'],
+  charm: [['Paper Charm', 'Stillwater Charm', 'Charm of Amber', 'Charm of Stopped Clocks'], (t) => ({ mp: 60 + t * 12, radius: 2.8 + t * 0.4, fxMs: 2500 + t * 600 }), 'Freezes a group in time: it cannot act or be hurt. Bosses resist, but their armor breaks.'],
+  banner: [['Patched Banner', 'Marching Banner', 'Banner of the Watch', 'Banner of Dawn'], (t) => ({ mp: 55 + t * 10, heal: 30 + t * 25, ms: 3000 + t * 800, radius: 4.5 + t * 0.4 }), 'Heals everyone near you and makes them hit a quarter harder.'],
+  skull: [['Cracked Skull', 'Hungry Skull', 'Skull of Debts', 'Skull of the Last Tithe'], (t) => ({ mp: 50 + t * 11, dmg: 70 + t * 95, radius: 2.6 + t * 0.4, heal: 60 + t * 40 }), 'Drains everything around the cursor and heals you and those beside you.'],
+  totem: [['Carved Totem', 'Antler Totem', 'Totem of Claws', 'Totem of the Old Woods'], (t) => ({ mp: 90, ms: 6000 + t * 1300, min: 45 + t * 38, max: 70 + t * 52 }), 'Turns you into a bear: fast, armored, and all claws. Every hit you land gives back magic.'],
+  lute: [['Borrowed Lute', 'Traveling Lute', 'Silver Lute', 'Lute of the Long Road'], (t) => ({ mp: 50 + t * 9, ms: 4000 + t * 1100, radius: 5.5 + t * 0.5, heal: 15 + t * 12 }), 'A song for everyone nearby. Weapons reach a quarter further while it lasts.'],
+  shuriken: [['Tin Star', 'Steel Star', 'Windmill Star', 'Star of the Seventh Night'], (t) => ({ mp: 35 + t * 8, min: 65 + t * 80, max: 95 + t * 110, ms: 1800 + t * 400 }), 'Throws a great star through everything in its path, and makes you Swift.'],
+  prism: [['Clouded Prism', 'Twin Prism', 'Prism of Elsewhere', 'Prism of Two Truths'], (t) => ({ mp: 50 + t * 8, range: 6.5 + t * 0.7, ms: 4000 + t * 1000 }), 'Blinks you to the cursor and leaves a copy that enemies shoot at.'],
+  edge: [['Chipped Edge', 'Tempered Edge', 'Sundering Edge', 'Edge of the Unsaid'], (t) => ({ mp: 45 + t * 9, min: 55 + t * 65, max: 85 + t * 90, fxMs: 2500 + t * 700 }), 'One wide cut. Whatever it hits loses its armor for a while.'],
+  sheath: [['Plain Sheath', 'Lacquered Sheath', 'Sheath of Gales', 'Sheath of the Drawn Breath'], (t) => ({ mp: 40 + t * 8, min: 75 + t * 90, max: 110 + t * 125, range: 5 + t * 0.4 }), 'Dashes to the cursor and cuts everything on the way. Nothing can hit you as you go.'],
+};
+for (const [kind, [names, stats, desc]] of Object.entries(SKILLS)) for (let t = 0; t < 4; t++) add({ kind, slot: 1, tier: t, name: names[t], skill: true, desc, ...stats(t) });
 
-export const byKind = (kind, tier) => ITEMS.find((i) => i.kind === kind && i.tier === tier)?.id;
-export const GEAR_KINDS = ['staff', 'wand', 'sword', 'crossbow', 'rapier', 'orb', 'robe', 'heavy', 'leather', 'spell', 'tome', 'helm', 'gadget', 'guard', 'flask', 'ring'];
-/** Kinds that come in four tiers, not seven. */
-export const SHORT_KINDS = ['spell', 'tome', 'helm', 'gadget', 'guard', 'flask', 'ring'];
+// The eighth tier, found in the five hardest regions and past the castle.
+const T7 = { staff: 'Staff Beyond Counting', wand: 'Wand of the Second Dawn', sword: 'Kingbreaker', crossbow: 'The Closing Argument', rapier: 'The Last Word, Repeated', orb: 'Orb of the Drowned Moon', robe: 'Robe of the Night Before', heavy: 'Plate of the First King', leather: 'Leathers of No Road' };
+for (const kind of Object.keys(T7)) {
+  // One more step along the same line as the two tiers before it.
+  const [a, b] = [5, 6].map((t) => ITEMS.find((i) => i.kind === kind && i.tier === t)), next = (x, y) => Object.fromEntries(Object.keys(y).map((k) => [k, typeof y[k] === 'number' ? y[k] + (y[k] - (x[k] ?? 0)) : y[k]]));
+  add({ kind, slot: b.slot, tier: 7, name: T7[kind], ...(b.shot ? { shot: { ...b.shot, min: b.shot.min * 2 - a.shot.min, max: b.shot.max * 2 - a.shot.max } } : { bonus: next(a.bonus, b.bonus) }) });
+}
+Object.assign(UT, {
+  longshot: add({ kind: 'bow', slot: 0, name: 'Bow of One Good Arrow', desc: 'One arrow. It is a very good arrow.', shot: { n: 1, arc: 0, wave: 0, speed: 22, life: 480, size: 0.7, min: 150, max: 230, pierce: true } }),
+  fang: add({ kind: 'dagger', slot: 0, name: 'Coil Fang', desc: 'Two bites that weave around each other.', shot: { n: 2, arc: 0, wave: 0.8, speed: 13, life: 480, size: 0.5, min: 70, max: 115 } }),
+  horizon: add({ kind: 'katana', slot: 0, name: 'Horizon Line', desc: 'A cut five blades wide.', shot: { n: 5, arc: 60, wave: 0, speed: 13, life: 290, size: 0.7, min: 55, max: 85, pierce: true } }),
+  silkRobe: add({ kind: 'robe', slot: 2, name: 'Weaver\'s Silk', desc: 'Still warm. Do not think about it.', bonus: { def: 10, dex: 8, spd: 6 } }),
+  hide: add({ kind: 'leather', slot: 2, name: 'Ember Hide', desc: 'Smells of smoke, always.', bonus: { def: 15, att: 6, vit: 6 } }),
+  scarabRing: add({ kind: 'ring', slot: 3, name: 'Three-Crown Signet', desc: 'Three kings, one small ring.', bonus: { hp: 60, mp: 60, wis: 8 } }),
+  pearl: add({ kind: 'ring', slot: 3, name: 'Tide Pearl', desc: 'You can hear the court in it.', bonus: { mp: 80, wis: 10 } }),
+  honey: add({ kind: 'ring', slot: 3, name: 'Drop of Royal Honey', desc: 'It never sets.', bonus: { vit: 18, hp: 60 } }),
+  frostStaff: add({ kind: 'staff', slot: 0, name: 'Icicle of the Deep Vault', desc: 'Four thin shards.', shot: { n: 4, arc: 16, wave: 0, speed: 19, life: 440, size: 0.45, min: 42, max: 70 } }),
+  verdict: add({ kind: 'sword', slot: 0, name: 'His Actual Sword', desc: 'He will want this back.', shot: { n: 1, arc: 0, wave: 0, speed: 12, life: 420, size: 1.2, min: 270, max: 390, pierce: true } }),
+  halo: add({ kind: 'ring', slot: 3, name: 'Halo, Slightly Used', desc: 'Taken from him the third time.', bonus: { hp: 110, mp: 60, att: 8, def: 8, dex: 8 } }),
+  egg: add({ kind: 'egg', name: 'Speckled Egg', desc: 'Click it at the Hearth to hatch a pet.' }),
+  goldEgg: add({ kind: 'egg', rare: true, name: 'Gilded Egg', desc: 'Hatches a pet that can grow further than most. Click it at the Hearth.' }),
+  invite: add({ kind: 'key', opens: 'undercroft', name: 'Unsigned Invitation', desc: 'Click it in the castle throne room, once the Rad Deity has fallen. One is enough for everyone.' }),
+  wax: add({ kind: 'key', opens: 'sanctum', name: 'Third Wax Seal', desc: 'Click it in the Undercroft, once he has fallen a second time. One is enough for everyone.' }),
+});
+
+// Shape of the wizard's burst; damage comes from the item.
+export const SPELL_SHOT = { n: 16, arc: 360, speed: 12, life: 420, size: 0.6, wave: 0 };
 /** What a sentry shoots. */
 export const SENTRY_SHOT = { n: 1, arc: 0, wave: 0, speed: 16, life: 560, size: 0.5 };
+/** Every shot a skill can make, with its look. Positions are sent over the network. */
+export const SKILL_SHOTS = [
+  { ...SPELL_SHOT, sprite: 'star', color: '#b9f3ff' },
+  { ...SENTRY_SHOT, sprite: 'bolt', color: '#ffd27a', sound: 'sentry' },
+  { n: 1, arc: 0, wave: 0, speed: 17, life: 620, size: 1.2, pierce: true, sprite: 'arrow', color: '#ffe08a' },
+  { n: 9, arc: 110, wave: 0, speed: 14, life: 250, size: 0.8, pierce: true, sprite: 'slash', color: '#dfe8ff' },
+  { n: 1, arc: 0, wave: 0, speed: 34, life: 300, size: 0.8, sprite: 'fire', color: '#a8e0ff', sound: 'zap' },
+  { n: 1, arc: 0, wave: 0, speed: 13, life: 800, size: 1.5, pierce: true, sprite: 'star', color: '#d8dcec' },
+  { n: 7, arc: 80, wave: 0, speed: 13, life: 330, size: 0.9, pierce: true, sprite: 'slash', color: '#ffb0a0' },
+];
+export const SKILL_SHOT = { spell: 0, sentry: 1, quiver: 2, shield: 3, spark: 4, shuriken: 5, edge: 6 };
+/** A druid's claws while in beast form; damage comes from the totem. */
+export const CLAWS = { n: 3, arc: 44, wave: 0, speed: 13, life: 300, size: 0.8, pierce: true };
+/** Inspired weapons reach this much further. */
+export const INSPIRED_REACH = 1.25;
+
+export const byKind = (kind, tier) => ITEMS.find((i) => i.kind === kind && i.tier === tier)?.id;
+export const GEAR_KINDS = ['staff', 'wand', 'sword', 'crossbow', 'rapier', 'orb', 'bow', 'dagger', 'katana', 'robe', 'heavy', 'leather', 'spell', 'tome', 'helm', 'gadget', 'guard', 'flask', ...Object.keys(SKILLS), 'ring'];
+/** Kinds that come in four tiers, not seven. */
+export const SHORT_KINDS = ['spell', 'tome', 'helm', 'gadget', 'guard', 'flask', ...Object.keys(SKILLS), 'ring'];
 /** Can this class wear the item in the given equipment slot? */
 export function canEquip(cls, item, slot) {
   if (!item || item.slot !== slot) return false;
@@ -96,7 +166,12 @@ export function describe(item) {
     out.push(`Damage ${s.min} to ${s.max}${s.n > 1 ? `, ${s.n} shots` : ''}`, `Range ${(s.speed * s.life / 1000).toFixed(1)} tiles${s.pierce ? ', passes through enemies' : ''}`);
   }
   if (item.spell) out.push(`${item.spell.n} bolts of ${item.spell.min} to ${item.spell.max} damage at the cursor`);
-  if (item.heal && item.radius) out.push(`Heals ${item.heal} within ${item.radius.toFixed(1)} tiles`);
+  if (item.skill) {
+    if (item.min) out.push(`${item.min} to ${item.max} damage`); if (item.dmg) out.push(`${item.dmg} damage within ${item.radius.toFixed(1)} tiles`);
+    if (item.heal) out.push(`Heals ${item.heal}`);
+    if (item.ms || item.fxMs) out.push(`Lasts ${((item.ms ?? item.fxMs) / 1000).toFixed(1)} seconds`);
+    if (item.jumps) out.push(`Hits up to ${item.jumps} enemies`); if (item.range) out.push(`Up to ${item.range.toFixed(1)} tiles`);
+  } else if (item.heal && item.radius) out.push(`Heals ${item.heal} within ${item.radius.toFixed(1)} tiles`);
   if (item.buffMs) out.push(`Swift and Frenzied for ${(item.buffMs / 1000).toFixed(1)} seconds within ${item.radius.toFixed(1)} tiles`);
   if (item.sentry) out.push(`Places a sentry for ${(item.sentry.ms / 1000).toFixed(1)} seconds, ${item.sentry.min} to ${item.sentry.max} damage a shot`);
   if (item.guard) out.push(`Blocks everything for ${(item.guard.ms / 1000).toFixed(1)} seconds, then bursts for ${item.guard.min} to ${item.guard.max}, more for each hit blocked`);

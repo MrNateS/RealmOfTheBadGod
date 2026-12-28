@@ -54,8 +54,8 @@ export function readInput(data) {
 }
 
 export function writeEnter(w, e) {
-  w.u16(e.id); w.u8(e.kind); w.u8(e.type); w.u16(q(e.x)); w.u16(q(e.y)); w.u8(e.hpByte ?? 255); w.u16(e.fx ?? 0);
-  if (e.kind === KIND.PLAYER) { w.u8(e.level | (e.ai ? 128 : 0)); w.u8(e.weapon); w.u8(e.rateByte); w.str(e.name); }
+  w.u16(e.id); w.u8(e.kind); w.u8(e.type); w.u16(q(e.x)); w.u16(q(e.y)); w.u8(e.hpByte ?? 255); w.u32(e.fx ?? 0);
+  if (e.kind === KIND.PLAYER) { w.u8(e.level | (e.ai ? 128 : 0)); w.u16(e.weapon); w.u8(e.rateByte); w.u8(e.stars ?? 0); w.u8(e.petByte ?? 0); w.str(e.name); w.str(e.guildName ?? ''); }
   else if (e.kind === KIND.PORTAL) w.str(e.name);
 }
 
@@ -64,10 +64,10 @@ export function readFrame(data) {
   const r = new Reader(data), f = { time: r.u32(), enter: [], leave: [], move: [], nudge: [], hp: [], fire: [], effect: [], volley: [], damage: [], vfx: [], self: null };
   const mask = r.u16();
   const each = (bit, list, fn) => { if (mask & bit) for (let n = r.u8(); n > 0; n--) list.push(fn()); };
-  if (mask & SEC.SELF) f.self = { hp: r.u16(), mp: r.u16(), fx: r.u16() };
+  if (mask & SEC.SELF) f.self = { hp: r.u16(), mp: r.u16(), fx: r.u32() };
   each(SEC.ENTER, f.enter, () => {
-    const e = { id: r.u16(), kind: r.u8(), type: r.u8(), x: r.u16() / POS, y: r.u16() / POS, hp: r.u8() / 255, fx: r.u16() };
-    if (e.kind === KIND.PLAYER) { e.level = r.u8(); e.ai = e.level > 127; e.level &= 127; e.weapon = r.u8(); e.rate = r.u8() / 20; e.name = r.str(); }
+    const e = { id: r.u16(), kind: r.u8(), type: r.u8(), x: r.u16() / POS, y: r.u16() / POS, hp: r.u8() / 255, fx: r.u32() };
+    if (e.kind === KIND.PLAYER) { e.level = r.u8(); e.ai = e.level > 127; e.level &= 127; e.weapon = r.u16(); e.rate = r.u8() / 20; e.stars = r.u8(); e.pet = r.u8(); e.name = r.str(); e.guild = r.str(); }
     else if (e.kind === KIND.PORTAL) e.name = r.str();
     return e;
   });
@@ -76,12 +76,11 @@ export function readFrame(data) {
   each(SEC.NUDGE, f.nudge, () => ({ id: r.u16(), dx: r.i8() / POS, dy: r.i8() / POS }));
   each(SEC.HP, f.hp, () => ({ id: r.u16(), hp: r.u8() / 255 }));
   each(SEC.FIRE, f.fire, () => ({ id: r.u16(), angle: r.u8() }));
-  each(SEC.EFFECT, f.effect, () => ({ id: r.u16(), fx: r.u16() }));
-  each(SEC.VOLLEY, f.volley, () => ({ attack: r.u8(), x: r.u16() / POS, y: r.u16() / POS, angle: unpackAngle(r.u16()), t: f.time - r.u8() }));
+  each(SEC.EFFECT, f.effect, () => ({ id: r.u16(), fx: r.u32() }));
+  each(SEC.VOLLEY, f.volley, () => ({ attack: r.u16(), x: r.u16() / POS, y: r.u16() / POS, angle: unpackAngle(r.u16()), t: f.time - r.u8() }));
   each(SEC.DAMAGE, f.damage, () => ({ id: r.u16(), amount: r.i16() }));
   each(SEC.VFX, f.vfx, () => ({ type: r.u8(), x: r.u16() / POS, y: r.u16() / POS, r: r.u8() / 16 }));
   return f;
 }
-/** Volley ids from here up are player spells, by tier. */
-export const SPELL_VOLLEY = 240;
-export const SENTRY_VOLLEY = 250;
+/** Volley ids from here up are players' skills: positions in SKILL_SHOTS. */
+export const SKILL_VOLLEY = 60000;

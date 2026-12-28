@@ -2,7 +2,8 @@
 // this same code, so terrain costs almost no traffic.
 import { rng, hash2, noise2, checksum } from './util.js';
 import { T, P, TILES } from './tiles.js';
-import { BIOMES, DUNGEONS } from './enemies.js';
+import { BIOMES, DUNGEONS, ROADS } from './enemies.js';
+import { RULES } from './constants.js';
 
 function blank(w, h) {
   return { w, h, tiles: new Uint8Array(w * h), props: new Uint8Array(w * h), beacons: [], setpieces: [], roads: [], rooms: [], portals: [], spawn: { x: w / 2, y: h / 2 } };
@@ -14,7 +15,7 @@ const disc = (m, cx, cy, r, fn) => {
 };
 function finish(m) {
   m.hasWalls = m.tiles.some((t) => TILES[t].wall);
-  m.sum = checksum(m.tiles, m.props);
+  m.sum = (checksum(m.tiles, m.props) ^ Math.imul(RULES, 0x9e3779b1)) >>> 0;
   return m;
 }
 /** Any void tile touching floor becomes a wall. */
@@ -29,11 +30,14 @@ function addWalls(m, wall) {
 
 // ---------------------------------------------------------------- realm ---
 export const REALM_SIZE = 512;
-const CELL = 36;
+const CELL = 27;
 const PROP_MIX = {
   //        solid prop, density, soft prop, density
   SAND: ['PALM', 0.006, 'ROCK', 0.002], GRASS: ['TREE', 0.03, 'BUSH', 0.02], PLAINS: ['ROCK', 0.004, 'FLOWER', 0.02],
   DESERT: ['CACTUS', 0.012, 'ROCK', 0.004], SPRITE: ['CRYSTAL', 0.02, 'FLOWER', 0.01], HALLOW: ['DEADTREE', 0.016, 'PUMPKIN', 0.01],
+  PALE: ['DEADTREE', 0.022, 'WEB', 0.004], BRAMBLE: ['TREE', 0.014, 'BUSH', 0.035], DUST: ['ROCK', 0.01, 'URN', 0.001], LEA: ['ROCK', 0.004, 'FLOWER', 0.03], PINE: ['PINETREE', 0.032, 'BUSH', 0.008],
+  CORAL: ['CORALTREE', 0.02, 'KELP', 0.012], KEEL: ['WRECK', 0.008, 'BARREL', 0.005], CANDLE: ['GRAVE', 0.01, 'CANDLES', 0.014], EMBER: ['VENT', 0.014, 'ROCK', 0.004], GATE: ['RUBBLE', 0.014, 'STALL', 0.003],
+  DARKSEA: ['CORALTREE', 0.006, 'KELP', 0.028], FERNMAW: ['GIANTFERN', 0.026, 'BUSH', 0.02], PETAL: ['BLOOM', 0.018, 'FLOWER', 0.04], REDROOT: ['REDTREE', 0.022, 'BUSH', 0.004], FROST: ['RUNESTONE', 0.008, 'ROCK', 0.006],
 };
 
 function realm(seed) {
@@ -49,8 +53,10 @@ function realm(seed) {
       const d = (px - x) * (px - x) + (py - y) * (py - y);
       if (d < best) { best = d; bx = px; by = py; }
     }
-    const v = by / S;
-    return v > 0.68 ? T.GRASS : v > 0.49 ? T.PLAINS : v > 0.33 ? T.DESERT : bx < half ? T.SPRITE : T.HALLOW;
+    // Every polygon belongs to the region it is closest to. Region 0 is the shore, drawn separately.
+    let near = 1e9, tile = 0;
+    for (let k = 1; k < BIOMES.length; k++) { const [ax, ay] = BIOMES[k].at, d = (bx / S - ax) * (bx / S - ax) + (by / S - ay) * (by / S - ay); if (d < near) { near = d; tile = T[BIOMES[k].tile]; } }
+    return tile;
   };
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const nx = (x - half) / half, ny = (y - half) / half;
@@ -65,9 +71,8 @@ function realm(seed) {
   }
 
   // One beacon per biome, snapped to the nearest ground of that kind.
-  const want = [[0.5, 0.9], [0.52, 0.72], [0.4, 0.58], [0.6, 0.41], [0.33, 0.24], [0.67, 0.24]];
   BIOMES.forEach((b, k) => {
-    const tile = T[b.tile], wx = Math.floor(want[k][0] * S), wy = Math.floor(want[k][1] * S);
+    const tile = T[b.tile], wx = Math.floor(b.at[0] * S), wy = Math.floor(b.at[1] * S);
     let best = 1e9, bx = wx, by = wy;
     for (let y = 12; y < S - 12; y += 2) for (let x = 12; x < S - 12; x += 2) {
       if (m.tiles[y * S + x] !== tile || m.tiles[y * S + x + 4] !== tile || m.tiles[y * S + x - 4] !== tile) continue;
@@ -87,11 +92,11 @@ function realm(seed) {
   }
 
   // Roads wander a little between linked beacons and bridge any water.
-  [[0, 1], [1, 2], [2, 3], [3, 4], [3, 5], [4, 5]].forEach(([a, b], k) => {
+  ROADS.forEach(([a, b], k) => {
     const A = m.beacons[a], B = m.beacons[b], dx = B.x - A.x, dy = B.y - A.y, len = Math.sqrt(dx * dx + dy * dy);
     const steps = Math.ceil(len * 2), road = []; m.roads.push({ a, b, points: road });
     for (let s = 0; s <= steps; s++) {
-      const t = s / steps, off = (noise2(t * 5, k * 10, seed + 9) - 0.5) * 60 * t * (1 - t) * 2;
+      const t = s / steps, off = (noise2(t * 4, k * 10, seed + 9) - 0.5) * 36 * t * (1 - t) * 2;
       const rx = A.x + dx * t - dy / len * off, ry = A.y + dy * t + dx / len * off;
       if (s % 12 === 0 || s === steps) road.push([rx, ry]);
       disc(m, rx, ry, 1.8, (i) => { m.tiles[i] = T.ROAD; m.props[i] = 0; });
@@ -100,21 +105,22 @@ function realm(seed) {
   for (const b of m.beacons) disc(m, b.x, b.y, 5, (i) => { m.tiles[i] = T.ROAD; m.props[i] = 0; });
 
   // Set pieces where Heroes live.
-  const rand = rng(seed ^ 0x5e7), spots = { lich: [T.PLAINS, T.HALLOW], colossus: [T.DESERT], roc: [T.PLAINS] };
-  for (const [hero, count] of [['lich', 3], ['colossus', 3], ['roc', 2]]) {
+  const rand = rng(seed ^ 0x5e7), spots = { lich: [T.PLAINS, T.PALE, T.HALLOW], colossus: [T.DESERT, T.DUST], roc: [T.PLAINS, T.LEA], abbot: [T.CANDLE, T.GATE], keelhauler: [T.KEEL, T.CORAL], cinderlord: [T.EMBER] };
+  for (const [hero, count] of [['lich', 2], ['colossus', 2], ['roc', 2], ['abbot', 2], ['keelhauler', 1], ['cinderlord', 1]]) {
     for (let tries = 0, placed = 0; tries < 4000 && placed < count; tries++) {
       const x = 20 + Math.floor(rand() * (S - 40)), y = 20 + Math.floor(rand() * (S - 40));
       const ok = [[0, 0], [8, 0], [-8, 0], [0, 8], [0, -8]].every(([i, j]) => spots[hero].includes(m.tiles[(y + j) * S + x + i]));
-      if (!ok || [...m.beacons, ...m.setpieces].some((b) => (b.x - x) ** 2 + (b.y - y) ** 2 < 34 * 34)) continue;
+      if (!ok || [...m.beacons, ...m.setpieces].some((b) => (b.x - x) ** 2 + (b.y - y) ** 2 < 22 * 22)) continue;
       m.setpieces.push({ hero, x: x + 0.5, y: y + 0.5 });
       placed++;
       disc(m, x + 0.5, y + 0.5, 9, (i, tx, ty) => {
         const ax = Math.abs(tx - x), ay = Math.abs(ty - y);
-        if (hero === 'lich') {
+        if (hero === 'lich' || hero === 'abbot') {
           m.tiles[i] = T.RUIN;
           m.props[i] = ax % 3 === 0 && ay % 3 === 0 && ax + ay > 6 ? P.GRAVE : 0;
-        } else if (hero === 'roc') {
-          m.tiles[i] = ax * ax + ay * ay > 50 ? T.DESERT : T.PLAINS;   // a ring of trampled grass
+        } else if (hero !== 'colossus') {
+          const [inner, ring] = { roc: [T.PLAINS, T.DESERT], keelhauler: [T.KEEL, T.SAND], cinderlord: [T.EMBER, T.RUIN] }[hero];
+          m.tiles[i] = ax * ax + ay * ay > 50 ? ring : inner;   // a ring of trampled ground
           m.props[i] = ax === 6 && ay === 6 ? P.ROCK : 0;
         } else if (Math.max(ax, ay) <= 8) {
           m.props[i] = ax === 4 && ay === 4 ? P.PILLAR : 0;
@@ -172,6 +178,47 @@ function dungeon(seed, key) {
   return finish(m);
 }
 
+/** Corridors three tiles wide on a grid, with the boss room at the far end of the longest way round. */
+function maze(seed, key) {
+  const d = DUNGEONS[key], N = 11, C = 6, B = 24, m = blank(N * C + 2 + B, N * C + 2), rand = rng(seed), floor = T[d.floor];
+  const seen = new Uint8Array(N * N), from = new Int16Array(N * N).fill(-1), deep = new Int16Array(N * N), stack = [0]; seen[0] = 1;
+  const mid = (i) => [2 + (i % N) * C + 2, 2 + Math.floor(i / N) * C + 2];
+  const cut = (x0, y0, x1, y1) => { for (let y = Math.min(y0, y1) - 1; y <= Math.max(y0, y1) + 1; y++) for (let x = Math.min(x0, x1) - 1; x <= Math.max(x0, x1) + 1; x++) m.tiles[y * m.w + x] = floor; };
+  while (stack.length) {
+    const i = stack[stack.length - 1], x = i % N, y = Math.floor(i / N);
+    const open = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => [x + a, y + b]).filter(([a, b]) => a >= 0 && b >= 0 && a < N && b < N && !seen[b * N + a]).map(([a, b]) => b * N + a);
+    if (!open.length) { stack.pop(); continue; }
+    const j = open[Math.floor(rand() * open.length)]; seen[j] = 1; from[j] = i; deep[j] = deep[i] + 1; stack.push(j);
+    cut(...mid(i), ...mid(j));
+  }
+  // A few extra gaps, so there is more than one way through.
+  for (let k = 0; k < 9; k++) { const x = Math.floor(rand() * (N - 1)), y = Math.floor(rand() * N); cut(...mid(y * N + x), ...mid(y * N + x + 1)); }
+  let gate = N - 1; for (let y = 0; y < N; y++) if (deep[y * N + N - 1] > deep[gate]) gate = y * N + N - 1;
+  const way = []; for (let i = gate; i >= 0; i = from[i]) way.unshift(i);
+  const [gx, gy] = mid(gate), by = Math.max(12, Math.min(m.h - 13, gy)), bx = N * C + 2 + 11;
+  disc(m, bx + 0.5, by + 0.5, 10, (i) => { m.tiles[i] = floor; }); cut(gx, gy, gx + 5, gy); cut(gx + 5, gy, gx + 5, by); cut(gx + 5, by, bx, by);
+  const onWay = new Set(way), room = (i) => { const [x, y] = mid(i); return { x, y, r: 2 }; };
+  for (let i = 1; i < N * N; i++) if (!onWay.has(i) && rand() < 0.35) { const [x, y] = mid(i); m.props[(y + 1) * m.w + x + 1] = P[d.prop]; }
+  m.rooms = [...way.map((i, k) => ({ ...room(i), start: k < 2 })), { x: bx, y: by, r: 10, boss: true }];
+  m.nooks = []; for (let i = 0; i < N * N; i++) if (!onWay.has(i) && deep[i] > 2 && i % 2) m.nooks.push(room(i));
+  addWalls(m, T[d.wall]);
+  m.spawn = { x: mid(0)[0] + 0.5, y: mid(0)[1] + 0.5 };
+  return finish(m);
+}
+/** An arrival room, a short walk, and one great round hall. */
+function arena(seed, key) {
+  const d = DUNGEONS[key], m = blank(64, 84), floor = T[d.floor];
+  disc(m, 32, 72, 7, (i) => { m.tiles[i] = floor; });
+  for (let y = 44; y < 72; y++) for (let x = 29; x < 35; x++) m.tiles[y * m.w + x] = floor;
+  disc(m, 32, 27, 21, (i) => { m.tiles[i] = floor; });
+  disc(m, 32, 27, 5, (i) => { m.tiles[i] = T.CARPET; });
+  for (const [x, y] of [[18, 17], [45, 17], [18, 37], [45, 37], [27, 70], [36, 70]]) m.props[y * m.w + x] = P[d.prop];
+  addWalls(m, T[d.wall]);
+  m.spawn = { x: 32, y: 74 }; m.wards = [{ x: 21, y: 27 }, { x: 43, y: 27 }];
+  m.rooms = [{ x: 32, y: 72, r: 6, start: true }, { x: 32, y: 27, r: 19, boss: true }];
+  return finish(m);
+}
+
 function castle() {
   const m = blank(64, 128), rect = (x0, y0, x1, y1, t) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) m.tiles[y * m.w + x] = t; };
   rect(22, 104, 41, 122, T.CASTLE);          // arrival hall
@@ -204,6 +251,7 @@ function hearth() {
   m.props[30 * m.w + 17] = P.CHEST;
   for (let i = 0; i < 8; i++) m.portals.push({ x: 24 + (i % 2 ? 1 : -1) * (2 + Math.floor(i / 2) * 4), y: 11 });
   m.spawn = { x: 24, y: 32 };
+  m.shop = { x: 31.5, y: 30.5 }; m.props[30 * m.w + 31] = P.STALL;
   return finish(m);
 }
 
@@ -211,5 +259,6 @@ export function generate(kind, seed) {
   if (kind === 'realm') return realm(seed);
   if (kind === 'hearth') return hearth();
   if (kind === 'castle') return castle();
-  return dungeon(seed, kind);
+  const layout = DUNGEONS[kind].layout;
+  return layout === 'maze' ? maze(seed, kind) : layout === 'arena' ? arena(seed, kind) : dungeon(seed, kind);
 }
