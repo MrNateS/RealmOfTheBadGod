@@ -19,7 +19,7 @@ const HEAD = `uniform sampler2D tLight,tShade; uniform vec3 SUN,SUNC,AMB;
 vec3 lamps(vec2 u){ vec3 l=texture2D(tLight,u).rgb; float m=max(l.r,max(l.g,l.b)); return m<.001?vec3(0.):l*(1.-exp(-m))/m; }
 bool figure(vec2 u){ vec4 m=mask(u); return m.g+m.b>.5; }
 // How much sun reaches this spot. The shadow picture holds the sum in r and how much ground was counted in g, so figures never smear into it.
-float sunlit(){ vec2 k=texture2D(tShade,v).rg; float s=k.g>.02?k.r/k.g:1.; return figure(v)?.7+.3*s:s; }
+float sunlit(){ vec2 k=texture2D(tShade,v).rg; float s=k.g>.02?k.r/k.g:1.; return figure(v)?1.:s; }
 `;
 // Shadows are drawn as the outline of each thing laid along the ground, away from the sun, so what is off screen casts one too.
 // They get lighter toward the tip. This then leaves out everything that is not ground, before the blur.
@@ -40,7 +40,9 @@ const NAMES = ['night', 'night', 'dawn', 'day', 'day', 'dusk', 'night', 'night']
 export function skyAt(style, hour) {
   const h = ((hour % 1) + 1) % 1, i = AT.findIndex((a, k) => h < AT[k + 1]), k = (h - AT[i]) / (AT[i + 1] - AT[i]), a = style.sky[NAMES[i]], b = style.sky[NAMES[i + 1]];
   const night = h < 0.25 || h >= 0.75, turn = (night ? h + 0.25 : h - 0.25) % 1 * 2 * Math.PI, up = Math.max(0, Math.sin(turn));   // the moon rises as the sun sets
-  const dir = new THREE.Vector3(Math.cos(turn), 0.3 + up * 0.42, -0.5).normalize();
+  const side = Math.cos(turn);
+  // It crosses the middle quickly, because a shadow pointing straight at the camera is hard to read.
+  const dir = new THREE.Vector3(Math.sign(side) * Math.sqrt(Math.abs(side)), 0.3 + up * 0.42, -0.5).normalize();
   return { all: mix(rgb(a[0]), rgb(b[0]), k), sun: mix(rgb(a[1]), rgb(b[1]), k).map((x) => x * smooth(0.02, 0.22, up)), dir, dark: 1 - smooth(0.2, 0.32, h) + smooth(0.7, 0.83, h) };
 }
 
@@ -118,29 +120,37 @@ export class Lights {
     this.flecks.length = n;
   }
 
-  /** The game's own sprite and wall shapes, flattened onto the ground. */
+  /** The game's own sprite and wall shapes, laid on the ground away from the sun. */
   makeCasters() {
     const v = this.view, opts = { side: THREE.DoubleSide, transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.MinEquation, uniforms: { ...v.uniforms, ...this.u } };
-    const tone = 'gl_FragColor=vec4(vec3(min(.66,far*.13)),1.);';
-    const lay = (low) => `float up=max(0.,w.y-${low}); w=vec3(w.x-LAY.x*up,0.,w.z-LAY.y*up); far=up*length(LAY);`;
+    const tone = 'gl_FragColor=vec4(vec3(min(.3,far*.07)),1.);', lay = 'w=vec3(w.x-LAY.x*up,0.,w.z-LAY.y*up); far=up*length(LAY);';
+    // Two shapes for every sprite: its outline (z 0) and the spot it stands on (z 1), which ties the shadow to the thing.
+    const from = v.sprites.geometry, g = this.castGeo = new THREE.InstancedBufferGeometry(); for (const k in from.attributes) if (k !== 'position') g.setAttribute(k, from.attributes[k]);
+    const quad = (z) => [-0.5, 0, z, 0.5, 0, z, 0.5, 1, z, -0.5, 1, z]; g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([...quad(0), ...quad(1)]), 3)); g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
     this.spriteCast = new THREE.ShaderMaterial({ ...opts,
-      // Turned partly toward the sun, so a shadow never collapses into a line.
-      vertexShader: `${CAST} attribute vec3 iPos; attribute float iMode,iTurn,iKind; attribute vec2 iSize; attribute vec4 iUv,iCol; uniform vec2 uYaw; varying vec2 uv0; varying vec4 box;
+      vertexShader: `${CAST} attribute vec3 iPos; attribute float iMode,iTurn,iKind; attribute vec2 iSize; attribute vec4 iUv,iCol,iFoot; uniform vec2 uYaw; varying vec2 uv0,spot; varying vec4 box;
         void main(){ vec2 s=position.xy; uv0=vec2(mix(iUv.x,iUv.z,s.x+.5),mix(iUv.w,iUv.y,s.y)); box=vec4(min(iUv.xy,iUv.zw)+1.,max(iUv.xy,iUv.zw)-1.);
-          vec2 o=mat2(cos(iTurn),sin(iTurn),-sin(iTurn),cos(iTurn))*vec2(s.x*iSize.x,s.y*iSize.y),a=normalize(vec2(-LAY.y,LAY.x)+1e-5); if(dot(a,uYaw)<0.) a=-a; a=normalize(a+uYaw);
-          vec3 w=vec3(iPos.x+a.x*o.x,iPos.y+o.y,iPos.z+a.y*o.x); ${lay('iSize.y*.14')} gl_Position=iMode>.5||iKind>1.5?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(w,1.); }`,
-      fragmentShader: `precision highp float; varying float far; varying vec2 uv0; varying vec4 box; uniform sampler2D uAtlas; float at(vec2 u){ return u.x<box.x||u.y<box.y||u.x>=box.z||u.y>=box.w?0.:texture2D(uAtlas,u/${v.atlasSize}.).a; }
-        void main(){ if(at(uv0)+at(uv0+vec2(.8,0.))+at(uv0-vec2(.8,0.))+at(uv0+vec2(0.,.8))+at(uv0-vec2(0.,.8))<.5) discard;   // the outline counts too
+          mat2 lean=mat2(cos(iTurn),sin(iTurn),-sin(iTurn),cos(iTurn)); vec2 foot=lean*vec2((iFoot.y-.5)*iSize.x,iFoot.x*iSize.y),back=vec2(uYaw.y,-uYaw.x);
+          // Sprites are tilted toward the camera, so first find the ground that is seen right under the feet.
+          vec3 w=iPos+vec3(uYaw.x*foot.x+back.x*foot.y*.8,foot.y*.6,uYaw.y*foot.x+back.y*foot.y*.8),e=w-cameraPosition; w-=e*((w.y-iPos.y)/e.y);
+          float wide=iFoot.z*iSize.x,deep=wide*iFoot.w,up=iPos.y; w.xz+=back*deep*.85; spot=vec2(0.);
+          if(position.z>.5){ spot=vec2(s.x,s.y-.5)*2.; w.xz+=(uYaw*spot.x*wide+back*spot.y*deep)*1.12; }
+          else {   // the outline as the sun sees it: always face on, and narrower where the thing is not as deep as it is wide
+            vec2 o=lean*vec2(s.x*iSize.x,s.y*iSize.y)-foot,a=normalize(vec2(-LAY.y,LAY.x)+1e-5); if(dot(a,uYaw)<0.) a=-a; w.xz+=a*o.x*length(vec2(dot(a,uYaw),iFoot.w*dot(a,back))); up+=max(0.,o.y); }
+          ${lay} gl_Position=iMode>.5||iKind>1.5?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(w,1.); }`,
+      fragmentShader: `precision highp float; varying float far; varying vec2 uv0,spot; varying vec4 box; uniform sampler2D uAtlas; float at(vec2 u){ return u.x<box.x||u.y<box.y||u.x>=box.z||u.y>=box.w?0.:texture2D(uAtlas,u/${v.atlasSize}.).a; }
+        void main(){ if(spot!=vec2(0.)){ if(dot(spot,spot)>1.) discard; }
+        else if(at(uv0)+at(uv0+vec2(.55,0.))+at(uv0-vec2(.55,0.))+at(uv0+vec2(0.,.55))+at(uv0-vec2(0.,.55))<.5) discard;   // the dark edge counts too
         ${tone} }` });
-    this.wallCast = new THREE.ShaderMaterial({ ...opts, vertexShader: `${CAST} attribute vec2 iPos; void main(){ vec3 w=position+vec3(iPos.x,0.,iPos.y); ${lay('0.')} gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`, fragmentShader: `precision highp float; varying float far; void main(){ ${tone} }` });
+    this.wallCast = new THREE.ShaderMaterial({ ...opts, vertexShader: `${CAST} attribute vec2 iPos; void main(){ vec3 w=position+vec3(iPos.x,0.,iPos.y); float up=w.y; ${lay} gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`, fragmentShader: `precision highp float; varying float far; void main(){ ${tone} }` });
   }
   cast(to) {
-    const v = this.view, gl = v.gl, d = this.u.SUN.value, k = Math.min(1 / d.y, 2.6 / Math.hypot(d.x, d.z)); this.u.LAY.value.set(d.x * k, d.z * k);
+    const v = this.view, gl = v.gl, d = this.u.SUN.value, flat = Math.hypot(d.x, d.z), k = Math.min(1.9, Math.max(1.15, flat / d.y)) / flat; this.u.LAY.value.set(d.x * k, d.z * k);
     if (!this.spriteCast) this.makeCasters();
-    const sm = v.sprites.material, wm = v.walls.material, bg = gl.getClearColor(this.bg ??= new THREE.Color());
-    v.sprites.material = this.spriteCast; v.walls.material = this.wallCast; v.ground.visible = false; gl.setClearColor(0xffffff, 1);
+    const shape = v.sprites.geometry, sm = v.sprites.material, wm = v.walls.material, bg = gl.getClearColor(this.bg ??= new THREE.Color());
+    this.castGeo.instanceCount = v.n; v.sprites.geometry = this.castGeo; v.sprites.material = this.spriteCast; v.walls.material = this.wallCast; v.ground.visible = false; gl.setClearColor(0xffffff, 1);
     gl.setRenderTarget(to); gl.clear(); gl.render(v.scene, v.camera);
-    v.sprites.material = sm; v.walls.material = wm; v.ground.visible = true; gl.setClearColor(bg, 1);
+    v.sprites.geometry = shape; v.sprites.material = sm; v.walls.material = wm; v.ground.visible = true; gl.setClearColor(bg, 1);
   }
 
   /** Add up the lights of this frame. Drawn at half size, since light has no fine detail. */
@@ -148,7 +158,7 @@ export class Lights {
     const e = this.view.camera.matrixWorld.elements, u = this.u, gl = this.view.gl; u.CR.value.set(e[0], e[1], e[2]); u.CU.value.set(e[4], e[5], e[6]); u.LR.value.set(to.width, to.height); u.tLight.value = to.texture;
     this.geo.instanceCount = this.n; this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.n * STRIDE); this.buf.needsUpdate = true;
     const bg = gl.getClearColor(this.bg ??= new THREE.Color()); gl.setClearColor(0x000000, 0); gl.setRenderTarget(to); gl.clear(); if (this.n) gl.render(this.scene, this.view.camera); gl.setClearColor(bg, 1);
-    u.tShade.value = shade.texture; if (this.sun > 0) { this.cast(shade); this.filters.pass(this.shade, shade.texture, spare); this.filters.soften(spare.texture, shade, spare, 6 * shade.height / 450 * 1.5 / this.view.zoom); }
+    u.tShade.value = shade.texture; if (this.sun > 0) { this.cast(shade); this.filters.pass(this.shade, shade.texture, spare); this.filters.soften(spare.texture, shade, spare, 1.7 * shade.height / 450 * 1.5 / this.view.zoom); }
   }
 }
 // Scenery that gives off light: color, reach, strength.

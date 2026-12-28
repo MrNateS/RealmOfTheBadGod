@@ -163,6 +163,8 @@ const POTION = { Health: ['#f05050', '#902030'], Magic: ['#5080f0', '#283c90'], 
 export const ATLAS = 512, CELL = 18;
 /** name -> [x, y, w, h] in atlas pixels */
 export const FRAMES = {};
+/** Where each sprite touches the ground, for its shadow, in 255ths of the sprite with its margin: how high its lowest pixel is, the middle and half the width of its base, and how deep it is for its width. */
+export const FEET = {};
 export const atlas = document.createElement('canvas');
 atlas.width = atlas.height = ATLAS;
 
@@ -182,6 +184,13 @@ export function buildAtlas() {
   for (const it of ITEMS) {
     const c = it.kind === 'potion' ? POTION[it.name.replace(/Essence of | Potion/, '')] : it.kind === 'egg' ? EGGS[!!it.rare] : it.kind === 'key' ? KEYS[it.opens] : it.tier === undefined ? SPECIAL : TIER[SHORT_KINDS.includes(it.kind) ? it.tier * 2 : it.tier];
     put(`item${it.id}`, SHAPES[it.kind] ?? MORE_SHAPES[it.kind], { A: c[0], Z: c[1] });
+  }
+  const px = g.getImageData(0, 0, ATLAS, ATLAS).data;
+  for (const [name, [x, y, w, h]] of Object.entries(FRAMES)) {
+    const row = (j) => { let a = w, b = -1; for (let i = 0; i < w; i++) if (px[((y + j) * ATLAS + x + i) * 4 + 3] > 127) { a = Math.min(a, i); b = i; } return [a, b + 1]; };
+    let low = h - 1; while (low > 0 && row(low)[1] <= 0) low--;
+    const [a, b] = row(low), [c, d] = row(Math.max(0, low - 1)), l = Math.min(a, c), r = Math.max(b, d, l + 1);
+    FEET[name] = [(h - 1 - low + 0.5) / (h + 2), ((l + r) / 2 + 1) / (w + 2), (r - l) / 2 / (w + 2), Math.min(0.9, Math.max(0.5, 0.8 * h / w))].map((k) => Math.round(k * 255));
   }
   return atlas;
 }

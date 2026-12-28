@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TILES, PROPS, isWall, tileAt } from '../shared/tiles.js';
 import { VIEW_R } from '../shared/constants.js';
-import { atlas, buildAtlas, FRAMES, ATLAS } from './sprites.js';
+import { atlas, buildAtlas, FEET, FRAMES, ATLAS } from './sprites.js';
 import { Filters } from './filters.js';
 import { Lights } from './light.js';
 
@@ -88,6 +88,7 @@ export class Renderer {
     at('iPos', 3, 0); at('iMode', 1, 3);          // mode 0 stands up, 1 lies flat and turns by iTurn
     at('iSize', 2, 4); at('iTurn', 1, 6); at('iFlash', 1, 7);
     this.kinds = new THREE.InstancedBufferAttribute(new Uint8Array(MAX), 1); this.kinds.setUsage(THREE.DynamicDrawUsage); g.setAttribute('iKind', this.kinds); this.kind = IS.FIGURE;
+    this.feet = new THREE.InstancedBufferAttribute(new Uint8Array(MAX * 4), 4, true); this.feet.setUsage(THREE.DynamicDrawUsage); g.setAttribute('iFoot', this.feet);   // where it stands, for shadows
     at('iUv', 4, 8); at('iCol', 4, 12);           // alpha below 0 means no outline
     this.sprites = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.uniforms, side: THREE.DoubleSide, transparent: true,
       vertexShader: `attribute vec3 iPos; attribute float iMode,iTurn,iFlash; attribute vec2 iSize; attribute vec4 iUv,iCol; uniform vec2 uYaw; varying vec2 uv0; varying vec4 col,box; varying float flash; varying vec2 p;
@@ -143,7 +144,7 @@ export class Renderer {
   }
   push(name, x, y, z, mode, w, h, turn, flash, col, alpha, flip, kind = this.kind) {
     if (this.n >= MAX) return;
-    this.kinds.array[this.n] = kind;
+    this.kinds.array[this.n] = kind; const ft = FEET[name], fa = this.feet.array, k = this.n * 4; fa[k] = ft[0]; fa[k + 1] = flip ? 255 - ft[1] : ft[1]; fa[k + 2] = ft[2]; fa[k + 3] = ft[3];
     const f = FRAMES[name], d = this.data, o = this.n++ * STRIDE;
     d[o] = x; d[o + 1] = z; d[o + 2] = y; d[o + 3] = mode; d[o + 4] = w * (f[2] + 2) / f[2]; d[o + 5] = h * (f[3] + 2) / f[3]; d[o + 6] = turn; d[o + 7] = flash;
     d[o + 8] = flip ? f[0] + f[2] + 1 : f[0] - 1; d[o + 9] = f[1] - 1; d[o + 10] = flip ? f[0] - 1 : f[0] + f[2] + 1; d[o + 11] = f[1] + f[3] + 1;
@@ -166,6 +167,7 @@ export class Renderer {
     this.sprites.geometry.instanceCount = this.n;
     this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.n * STRIDE); this.buf.needsUpdate = true;
     this.kinds.clearUpdateRanges(); this.kinds.addUpdateRange(0, this.n); this.kinds.needsUpdate = true;
+    this.feet.clearUpdateRanges(); this.feet.addUpdateRange(0, this.n * 4); this.feet.needsUpdate = true;
     if (this.filters.on) this.filters.render(); else this.gl.render(this.scene, this.camera);
   }
   /** World position to screen pixels. */
