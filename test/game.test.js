@@ -88,7 +88,7 @@ test('a dash gives a burst of distance, twice, then has to recharge', async () =
   run(100); a.say({ t: 'dash' }); assert.ok(hop(3.4) > 3); run(100);
   a.say({ t: 'dash' }); assert.ok(hop(3.4) > 3, 'second charge'); run(100);
   const y = a.p.dashes; a.say({ t: 'dash' }); assert.equal(a.p.dashes, y, 'both used');
-  run(600); a.say({ t: 'dash' }); assert.equal(a.p.dashes, y, 'a charge takes a full second');
+  run(900); a.say({ t: 'dash' }); assert.equal(a.p.dashes, y, 'a charge takes a second and a half');
   run(1500); hop(0.1); run(100); a.say({ t: 'dash' }); assert.ok(hop(-3.4) < -3);
 });
 test('nothing hits you during a dash, and shots hit again right after', async () => {

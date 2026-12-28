@@ -32,7 +32,7 @@ export class Renderer {
     this.camera = new THREE.PerspectiveCamera(29, 1, 1, 160);
     this.yaw = 0; this.zoom = this.zoomTo = 1.5; this.focus = new THREE.Vector3(); this.shake = 0;
     this.uniforms = { uTime: { value: 0 }, uFocus: { value: new THREE.Vector2() }, uYaw: { value: new THREE.Vector2(1, 0) } };
-    buildAtlas();
+    buildAtlas(); this.atlasSize = ATLAS;
     const tex = new THREE.CanvasTexture(atlas); tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.flipY = false; tex.colorSpace = THREE.NoColorSpace;
     this.uniforms.uAtlas = { value: tex };
     this.makeGround(); this.makeWalls(); this.makeSprites();
