@@ -10,7 +10,7 @@ import { blank } from './store.js';
 import { TILES, canStand, slide, tileAt } from '../shared/tiles.js';
 import { packAngle } from '../shared/protocol.js';
 import { clamp, dist2 } from '../shared/util.js';
-import { BANTER, IDLE, SHOUTS, line, pick, reply, styled } from './talk.js';
+import { BANTER, FIELD, FIELD_BANTER, IDLE, SHOUTS, line, pick, reply, styled } from './talk.js';
 
 const THINK = 200;   // ms between decisions; the browser smooths the movement
 // role: social (stays in the Hearth), hunter, helper, loner, delver, champion
@@ -69,8 +69,8 @@ class Mind {
     this.crowd.later(at, () => { if (this.p && !this.p.gone) { this.p.chatAt = 0; this.p.chat(text, all); } });
   }
   shout(kind, vars = {}, chance = 0.5) {
-    if (this.game.now < this.sayAt || Math.random() > chance * this.persona.chatty || !this.crowd.heardBy(this.p.world)) return;
-    this.sayAt = this.game.now + 20000;
+    if (this.game.now < this.sayAt || Math.random() > chance * 1.4 * this.persona.chatty || !this.crowd.heardBy(this.p.world)) return;
+    this.sayAt = this.game.now + 14000;
     this.say(styled(this.p, pick(SHOUTS[kind]).replace(/\{(\w)\}/g, (_, k) => vars[k] ?? '')), false, 300 + Math.random() * 900);
   }
 
@@ -273,7 +273,7 @@ class Mind {
 }
 
 export class Crowd {
-  constructor(game, count) { this.game = game; this.minds = PEOPLE.slice(0, count).map((x) => new Mind(this, x)); this.queue = []; this.banterAt = 0; this.on = false; }
+  constructor(game, count) { this.game = game; this.minds = PEOPLE.slice(0, count).map((x) => new Mind(this, x)); this.queue = []; this.banterAt = this.fieldAt = 0; this.on = false; }
   reserved(name) { return PEOPLE.some((x) => x.name.toLowerCase() === name.toLowerCase()); }
   get active() { return this.minds.filter((m) => m.p).length; }
   people(w) { let n = 0; for (const p of w.players.values()) if (!p.ai) n++; return n; }
@@ -292,7 +292,8 @@ export class Crowd {
       if (now >= m.nextAt) { m.nextAt = Math.max(m.nextAt + THINK, now); try { m.think(now); } catch (err) { console.error(`AI ${m.persona.name} failed`, err); m.nextAt = now + 5000; } }
     });
     if (this.queue.length) { const due = this.queue.filter((q) => now >= q.at); if (due.length) { this.queue = this.queue.filter((q) => now < q.at); for (const q of due) q.fn(); } }
-    if (now > this.banterAt) { this.banterAt = now + 14000 + Math.random() * 24000; this.banter(now); }
+    if (now > this.banterAt) { this.banterAt = now + 10000 + Math.random() * 16000; this.banter(now); }
+    if (now > this.fieldAt) { this.fieldAt = now + 30000 + Math.random() * 35000; this.field(now); }
   }
   banter(now) {
     // Only where a person can hear it, and not over the top of a real conversation.
@@ -300,8 +301,19 @@ export class Crowd {
     const w = this.game.hearths.find((h) => this.heardBy(h)); if (!w) return;
     const here = this.minds.filter((m) => m.p?.world === w).sort(() => Math.random() - 0.5); if (!here.length) return;
     if (here.length < 2 || Math.random() < 0.3) return here[0].say(styled(here[0].p, pick(IDLE)));
-    let i; do { i = Math.floor(Math.random() * BANTER.length); } while (i === this.lastBanter); this.lastBanter = i;
-    let at = 0; BANTER[i].forEach((text, k) => { const m = here[k % 2]; m.say(styled(m.p, text), false, at); at += 1800 + text.length * 45 + Math.random() * 900; });
+    this.exchange(BANTER, here);
+  }
+  /** Now and then the ones out in a realm talk too, if a person is there to read it. */
+  field(now) {
+    if (now - (this.humanSpoke ?? -1e9) < 9000) return;
+    const w = pick(this.game.realms.filter((r) => this.heardBy(r) && !r.closing)); if (!w) return;
+    const here = this.minds.filter((m) => m.p?.world === w && m.persona.chatty > 0.2).sort(() => Math.random() - 0.5); if (!here.length) return;
+    if (here.length > 1 && Math.random() < 0.45) return this.exchange(FIELD_BANTER, here);
+    here[0].say(styled(here[0].p, pick(FIELD).replace('{r}', w.regionOf(here[0].p))));
+  }
+  exchange(list, here) {
+    let i; do { i = Math.floor(Math.random() * list.length); } while (list[i] === this.lastBanter); this.lastBanter = list[i];
+    let at = 0; list[i].forEach((text, k) => { const m = here[k % 2]; m.say(styled(m.p, text), false, at); at += 1800 + text.length * 45 + Math.random() * 900; });
   }
 
   /** A person said something. Whoever was named, was already talking to them, or is nearby may answer. */

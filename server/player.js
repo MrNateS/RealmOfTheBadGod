@@ -193,6 +193,7 @@ export class Player {
     w.vfx(VFX.DEATH, this.x, this.y, 1.5);
     w.removeEnt(this);
     w.broadcast({ t: 'chat', kind: 'info', text: `${this.name} died at level ${this.level}, killed by ${by}.` });
+    if (!w.safe && Math.random() < 0.5) w.after(1600, () => w.god('death', { n: this.name }));
     this.send({ t: 'death', by, level: this.level, fame, own, extra, total: this.account.fame, cls: this.cls, equip: this.equip });
     if (this.ai) this.ai.died(by); else { this.sendSeal(); this.game.release(this); }
   }

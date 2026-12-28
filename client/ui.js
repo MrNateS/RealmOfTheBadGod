@@ -44,7 +44,7 @@ export class UI {
     for (const b of document.querySelectorAll('[data-pot]')) { b.querySelector('img').src = icon(`item${b.dataset.pot === 'hp' ? HP_POT : MP_POT}`); b.onclick = () => send({ t: 'pot', k: b.dataset.pot }); }
     $('#home').onclick = () => send({ t: 'hearth' });
     for (const b of document.querySelectorAll('#chat [data-ch]')) b.onclick = () => { this.setChannel(b.dataset.ch); $('#say').focus(); };
-    $('#fold').onclick = () => { $('#fold').textContent = $('#chat').classList.toggle('folded') ? '+' : '–'; }; this.setChannel('all');
+    $('#fold').onclick = () => { $('#fold').textContent = $('#chat').classList.toggle('folded') ? '+' : '–'; }; this.setChannel('all'); this.sizeChat();
     $('#mapBtn').onclick = () => this.toggleMap();
     const big = $('#bigMap canvas');
     big.onclick = (e) => {
@@ -121,6 +121,22 @@ export class UI {
     l.append(p); while (l.children.length > 120) l.firstChild.remove();
     if (atEnd || mine) l.scrollTop = l.scrollHeight;   // do not pull someone away from what they are reading
   }
+  /** Drag the top edge, the right edge or the corner of the chat to resize it. Double-click puts it back. The browser remembers. */
+  sizeChat() {
+    const KEY = 'badgod.chat', box = $('#chat'), log = $('#log');
+    const set = (w, h) => { for (const [k, v] of [['--chatW', w], ['--chatH', h]]) if (v) box.style.setProperty(k, `${Math.round(v)}px`); else if (v === 0) box.style.removeProperty(k); };
+    const save = (v) => { try { localStorage.setItem(KEY, v); } catch { /* private window */ } };
+    try { const [w, h] = (localStorage.getItem(KEY) ?? '').split(',').map(Number); set(w || 0, h || 0); } catch { /* private window */ }
+    for (const grip of box.querySelectorAll('.grip')) {
+      const wide = grip.dataset.grip !== 'top', tall = grip.dataset.grip !== 'side';
+      grip.onpointerdown = (e) => {
+        e.preventDefault(); grip.setPointerCapture(e.pointerId); const x = e.clientX, y = e.clientY, w = box.offsetWidth, h = log.offsetHeight;
+        grip.onpointermove = (m) => { const end = log.scrollHeight - log.scrollTop - log.clientHeight < 30; set(wide ? Math.max(220, w + m.clientX - x) : undefined, tall && h ? Math.max(70, h - m.clientY + y) : undefined); if (end) log.scrollTop = log.scrollHeight; };
+        grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = null; if (wide) set(box.offsetWidth); if (tall && h) set(undefined, log.offsetHeight); save(['--chatW', '--chatH'].map((k) => parseInt(box.style.getPropertyValue(k)) || 0).join()); };
+      };
+      grip.ondblclick = () => { set(0, 0); save(''); };
+    }
+  }
   /** Who hears what you type: everyone online, the people in the same place, or your guild. */
   setChannel(ch) {
     this.channel = ch; $('#say').placeholder = { all: 'Enter to talk to everyone', near: 'Enter to talk to people nearby', guild: 'Enter to talk to your guild' }[ch];
@@ -181,7 +197,7 @@ export class UI {
     const body = el('div', { className: 'pages' }), bar = el('nav', { className: 'tabs', ariaLabel: 'Menu' });
     const show = (name) => { for (const x of [...bar.children, ...body.children]) x.classList.toggle('on', x.dataset.tab === name); for (const b of bar.children) b.ariaCurrent = b.dataset.tab === name ? 'page' : null; };
     for (const name of Object.keys(tabs)) if (tabs[name]) { const b = el('button', { textContent: name, onclick: () => show(name) }), page = el('section', { className: 'page' }, ...tabs[name]()); b.dataset.tab = page.dataset.tab = name; bar.append(b); body.append(page); }
-    kids.push(bar, body, el('footer', {}, el('span', { textContent: `Playing as ${m.name}. ${m.fame} fame, ${countStars(m.best)} stars. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 2.3.3.` }), el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })));
+    kids.push(bar, body, el('footer', {}, el('span', { textContent: `Playing as ${m.name}. ${m.fame} fame, ${countStars(m.best)} stars. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 2.4.` }), el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })));
     show('Play'); this.sheet(...kids);
   }
   death(m, back) {

@@ -134,6 +134,13 @@ test('AI players fight, level, chat, answer and leave when nobody is around', as
   const xp = game.crowd.minds.reduce((n, m) => n + (m.p?.xp ?? 0) + (m.p?.fameXp ?? 0), 0); assert.ok(xp > 0, 'earned experience');
   a.ws.handlers.close(); run(200); assert.equal(game.crowd.active, 0);
 });
+test('out in a realm, the AI players and the Rad Deity talk, but not over everyone', async () => {
+  const { game, run, join } = await setup({}, 18), a = await join('wizard', 'Human'), realm = game.realms[0];
+  run(20000); a.p.enter(realm, realm.map.spawn.x, realm.map.spawn.y); a.p.safeUntil = Infinity; const from = a.ws.json.length; run(300000);
+  const said = a.ws.json.slice(from).filter((m) => m.t === 'chat'), god = said.filter((m) => m.kind === 'god'), ai = said.filter((m) => m.ai);
+  assert.ok(god.length >= 2 && god.length <= 40, `${god.length} remarks`); assert.ok(ai.length >= 3 && ai.length <= 90, `${ai.length} lines`);
+  assert.ok(said.every((m) => !/[{}]|undefined/.test(m.text)));
+});
 test('every enemy, prop and class has art, and every portal leads somewhere', async () => {
   const art = (await Promise.all(['sprites', 'art'].map((f) => readFile(new URL(`../client/${f}.js`, import.meta.url), 'utf8')))).join('\n');
   for (const k of [...ENEMIES.map((e) => e.sprite ?? e.key), ...PROPS.filter(Boolean).map((p) => p.sprite), ...Object.keys(CLASSES), ...PETS.map((p) => p.sprite), ...new Set(ITEMS.map((i) => i.kind))]) assert.match(art, new RegExp(`\\b${k}: '`), k);

@@ -210,6 +210,6 @@ export class Game {
   async stop() { this.stopped = true; clearTimeout(this.timer); const all = [...this.byAccount.values()]; for (const c of all) this.leave(c); await this.store.close().catch(() => {}); for (const c of all) c.ws.close(1012, 'Server restarting'); }
   health() {
     const s = [...this.tickMs].sort((a, b) => a - b), at = (f) => +(s[Math.floor(s.length * f)] ?? 0).toFixed(1);
-    return { version: '2.3.3', players: this.byAccount.size, ai: this.crowd?.active ?? 0, savesKept: this.store.db.durable, worlds: this.worlds.size, realms: this.realms.map((r) => ({ name: r.name, players: r.players.size, enemies: r.enemies.size, score: r.pct ?? 0 })), stepMs: { median: at(0.5), p95: at(0.95), p99: at(0.99) }, memoryMB: Math.round(process.memoryUsage().rss / 1e6) };
+    return { version: '2.4.0', players: this.byAccount.size, ai: this.crowd?.active ?? 0, savesKept: this.store.db.durable, worlds: this.worlds.size, realms: this.realms.map((r) => ({ name: r.name, players: r.players.size, enemies: r.enemies.size, score: r.pct ?? 0 })), stepMs: { median: at(0.5), p95: at(0.95), p99: at(0.99) }, memoryMB: Math.round(process.memoryUsage().rss / 1e6) };
   }
 }

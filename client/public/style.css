@@ -40,9 +40,11 @@ button:disabled { opacity: .5; cursor: default; }
 #mapBtn { display: block; margin: 6px auto 0; padding: 2px 10px; font-size: 12px; }
 #place { position: absolute; top: 14px; left: 14px; width: 200px; padding: 8px 10px; background: var(--paper); border-radius: 8px; } #place .bar { height: 8px; margin: 4px 0 2px; } #place small { display: block; }
 #boss { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: min(420px, 40vw); text-align: center; color: var(--paper); text-shadow: 0 1px 3px #000; } #boss i { background: var(--red); } #boss.shield i { background: #8d93a8; }
-#chat { position: absolute; left: 14px; bottom: 14px; width: min(330px, 24vw); background: #1a1628d9; border-radius: 10px; overflow: hidden; }
+#chat { position: absolute; left: 14px; bottom: 14px; width: min(var(--chatW, min(330px, 24vw)), max(300px, 50vw - 390px)); background: #1a1628d9; border-radius: 10px; overflow: hidden; }
 #chat header { display: flex; gap: 2px; padding: 6px 6px 0; } #chat header button { background: none; border: 0; border-radius: 6px 6px 0 0; color: #b9b0cc; padding: 4px 10px; font-size: 12px; } #chat header button.on { background: #ffffff1c; color: #fff; font-weight: bold; } #fold { margin-left: auto; }
-#log { height: 190px; overflow-y: auto; overscroll-behavior: contain; padding: 6px 10px; color: #eee8d8; font-size: 13px; user-select: text; scrollbar-width: thin; scrollbar-color: #5a5270 transparent; }
+.grip { position: absolute; z-index: 1; pointer-events: auto; touch-action: none; } .grip[data-grip=top] { top: 0; left: 0; right: 16px; height: 6px; cursor: ns-resize; } .grip[data-grip=side] { top: 16px; right: 0; bottom: 0; width: 6px; cursor: ew-resize; } .grip[data-grip=corner] { top: 0; right: 0; width: 18px; height: 18px; cursor: nesw-resize; background: linear-gradient(45deg, transparent 58%, #f5ecd6 58% 68%, transparent 68% 78%, #f5ecd6 78% 88%, transparent 88%); } .grip:hover { opacity: 1; background-color: #ffffff22; }
+#chat header { padding-right: 20px; } #chat.folded .grip[data-grip=top] { display: none; }
+#log { height: min(var(--chatH, 190px), 100vh - 300px); overflow-y: auto; overscroll-behavior: contain; padding: 6px 10px; color: #eee8d8; font-size: 13px; user-select: text; scrollbar-width: thin; scrollbar-color: #5a5270 transparent; }
 #chat.folded #log { display: none; }
 #log p { margin: 2px 0; overflow-wrap: anywhere; } #log .god { color: #ff9d8a; font-weight: bold; } #log .enemy { color: #ffc98a; } #log .guild { color: #a8e6b8; } #log .info { color: #ffe58a; } #log b { color: #ffd98a; } #log .me b { color: #fff; } #log .ai b { color: #9fdcff; } #log .god b, #log .enemy b { color: inherit; }
 #log i { font: bold 9px/1 sans-serif; background: #3d5b73; color: #d8efff; border-radius: 3px; padding: 1px 4px; margin-right: 4px; vertical-align: 1px; } #log small { color: #a59bbd; }
@@ -73,4 +75,4 @@ button:disabled { opacity: .5; cursor: default; }
 @media (max-height: 640px) and (min-width: 900px) { .sheet:has(.pages) { width: min(1240px, 100%); padding-top: 8px; } .sheet:has(.pages) > p:not(.bad) { display: none; } }
 @media (max-width: 700px) { .page:not(.on) { display: none; } }
 .sheet .keys { list-style: none; padding: 0; margin: 0; columns: 4 230px; column-gap: 26px; } .keys li { display: grid; grid-template-columns: 88px 1fr; gap: 8px; align-items: baseline; margin: 0; padding: 5px 0; break-inside: avoid; } .keys kbd { justify-self: start; white-space: nowrap; }
-@media (max-width: 1050px) { #stats { display: none; } } @media (max-width: 1400px) { #chat { bottom: 134px; width: min(300px, 30vw); } #log { height: 150px; } }
+@media (max-width: 1050px) { #stats { display: none; } } @media (max-width: 1400px) { #chat { bottom: 134px; width: min(var(--chatW, min(300px, 30vw)), 60vw); } #log { height: min(var(--chatH, 150px), max(70px, 100vh - 420px)); } }

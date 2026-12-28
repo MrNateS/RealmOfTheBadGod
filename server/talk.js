@@ -98,8 +98,37 @@ export const BANTER = [
   ['What do you do when everyone runs at once?', 'Run with them. Ask later.', 'And if they are wrong?', 'Then we are wrong together, quickly.'],
 ];
 export const IDLE = ['Anyone running the Foundry later?', 'Nice and quiet in here.', 'If you are new: the chest on the left is your vault.', 'I should go back out. In a minute.', 'Press M in a realm. The map shows which beacons are lit.', 'Who else is saving up for one good weapon and then never using it?', 'Remember, H brings you home. No shame in it.', 'Somebody say something. I can hear myself think.'];
+// Said while out in a realm. {r} is the region they are standing in.
+export const FIELD = ['{r} is busy today.', 'Anyone else near {r}?', 'I keep ending up in {r}. I do not plan it.', 'Still in {r}. Still have all my fingers.', '{r} is nicer from a distance.', 'If anyone needs a hand, I am around {r}.', 'Something in {r} just looked at me funny.', 'Good hunting in {r}, if you like being shot at.'];
+export const FIELD_BANTER = [
+  ['How many beacons are lit?', 'Press M. It is faster than asking me.'],
+  ['Is it getting darker or is it me?', 'It is night. It happens every ten minutes.', 'Every time, though.'],
+  ['Who keeps leaving bags everywhere?', 'The monsters.', 'Rude of them.'],
+  ['He can hear us in here, you know.', 'The Rad Deity? Good.', 'Do not say good. He will say something.'],
+  ['I am one hit from going home.', 'You say that every hit.', 'It is true every hit.'],
+  ['Do you ever feel sorry for the guardians?', 'No.', 'Me neither. Just checking.'],
+  ['Race you to the next beacon.', 'You are already walking.', 'That is how I win races.'],
+  ['Did you see the size of that one?', 'I saw it from the inside of a bush.', 'Tactical bush.'],
+];
+
+/** What the Rad Deity mutters. {n} is somebody in the realm, {r} a region, {p} how full the bar is. */
+export const DEITY = {
+  realm: ['I can see you, {n}. That is not a threat. It is mostly a complaint.', 'I made {r} in one afternoon. You can tell. I cannot, but you can.', 'Does anyone actually READ the signs I put up?', '{n}, stand up straight. This is a divine realm.', 'I am not angry. I am rad. There is a difference.', 'Somebody is walking on my grass. All of you. You are all walking on my grass.', 'The night was my idea. The morning was a committee.', 'I hear everything in here. Most of it is chewing.', 'Do you like the new shadows? I had them imported.', 'Go home, {n}. You look tired. Vulnerable, even.', 'My monsters have names, you know. I do not know them. But they have them.'],
+  early: ['Only {p} percent. I could close this realm myself faster than that.', 'Take your time. I have eternity, and snacks.', '{p} percent. Adorable.'],
+  late: ['{p} percent? Stop that.', 'That bar is at {p} percent and I do not care for it.', 'You are all getting very close to a very bad idea.', 'I am putting my shoes on, {n}. Just so you know.'],
+  beacon: ['That was MY beacon.', 'Oh, good, more light. Exactly what everyone asked for. Nobody asked for it.', 'You lit {r}. Do you know what the oil costs?', 'Fine. Keep {r}. I never liked it.'],
+  death: ['{n} is dead. I would like it noted that I warned them.', 'Goodbye, {n}. You were briefly interesting.', 'And that is {n}. Next!', 'Somebody sweep up {n}, please.'],
+  warded: ['Hit me all you like. Go on. I have wardens for this.', 'You cannot hurt me while my people are standing. That is what people are FOR.'],
+  fight: ['{n}! Behind you! No? Well, it was worth a try.', 'I have done this before. You can tell by how good I look.', 'Is that your BEST weapon, {n}? Honestly?', 'Stop dodging. It is disrespectful.', 'This is a very expensive floor!', 'You are standing in my light, {n}.', 'Everyone who hits me goes on a list. {n}, you are at the top.', 'Ow. That was not an ow. That was a word in god.'],
+};
+/** One of his lines with the blanks filled in, and never the same line twice running. */
+let lastSaid = '';
+export function deity(kind, vars = {}) {
+  const l = pick(DEITY[kind].filter((x) => x !== lastSaid && ![...x.matchAll(/\{(\w)\}/g)].some(([, k]) => vars[k] === undefined))); lastSaid = l ?? '';
+  return l?.replace(/\{(\w)\}/g, (_, k) => vars[k]);
+}
 export const SHOUTS = {
-  kill: ['Down it goes!', 'Got it.', 'That one is ours.', 'Finally.'], low: ['I am hurt, backing off', 'Too close!', 'Need a second here'], home: ['Going home to patch up.', 'Nope. Leaving. Back soon.'],
+  kill: ['Down it goes!', 'Next!', 'And stay down.', 'Got it.', 'That one is ours.', 'Finally.'], low: ['I am hurt, backing off', 'Too close!', 'Need a second here'], home: ['Going home to patch up.', 'Nope. Leaving. Back soon.'],
   relic: ['Oh, that is a RARE bag.', 'Look at that. Look at it!'], level: ['Level {l}!', 'That is {l}. Onward.'], gift: ['Dropped something for you, {n}.', '{n}, there is a bag by your feet.'], again: ['Well. Starting over.', 'Back to level one. Hello, crabs.', 'New me. Same mistakes.'],
   portal: ['Going into {d}, anyone coming?', '{d} is open. I am in.'], guard: ['Guardian at the beacon. Help me light it?'],
 };

@@ -9,6 +9,7 @@ import { clamp, dist2 } from '../shared/util.js';
 import { seasonAt } from '../shared/progress.js';
 import { volley } from './skills.js';
 import { cleared, defeated } from './progress.js';
+import { deity, pick as choose } from './talk.js';
 
 const CELL = 8;
 const ACTIVE_R = VIEW_R + 4;                       // enemies further than this from everyone sleep
@@ -224,6 +225,7 @@ export class World {
       for (const p of this.portals.values()) if (p.until && now > p.until) this.removeEnt(p);
       this.volleys = this.volleys.filter((v) => now < v.end);
       if (this.kind === 'realm') this.stepRealm(now);
+      if (this.players.size && !this.closing && (this.kind === 'realm' || this.kind === 'castle' || this.kind === 'undercroft' || this.kind === 'sanctum')) this.mutter(now);
     }
     if (this.timers.length) {
       const due = this.timers.filter((t) => now >= t.at);
@@ -246,6 +248,23 @@ export class World {
       this.broadcast({ t: 'chat', kind: 'god', from: 'The Rad Deity', text: 'Enough. I am closing this realm. You have two minutes to regret things.' });
       this.game.realmClosing(this);
     }
+  }
+  /** The region somebody is closest to. */
+  regionOf(p) { let best = null, d = Infinity; for (const b of this.map.beacons) { const x = dist2(b.x, b.y, p.x, p.y); if (x < d) { d = x; best = b; } } return BIOMES[best?.biome ?? 0].name; }
+  /** The Rad Deity talks to everyone here. Lines about a person name one of them. */
+  god(kind, vars = {}) {
+    if (![...this.players.values()].some((p) => !p.ai)) return;
+    const text = deity(kind, { n: choose([...this.players.values()]).name, ...vars }); if (text) this.broadcast({ t: 'chat', kind: 'god', from: 'The Rad Deity', text });
+  }
+  /** He comments on the realm every minute or two, and more often while people are fighting him. */
+  mutter(now) {
+    this.godAt ??= now + 25000 + Math.random() * 30000; if (now < this.godAt) return;
+    if (this.kind === 'realm') {
+      this.godAt = now + 60000 + Math.random() * 50000; const p = this.pct ?? 0, kind = Math.random() < 0.35 ? (p >= 70 ? 'late' : p < 30 ? 'early' : 'realm') : 'realm';
+      return this.god(kind, { p, r: pick(BIOMES).name });
+    }
+    this.godAt = now + 15000 + Math.random() * 12000;
+    for (const e of this.enemies.values()) if (e.def.key.startsWith('radDeity') && this.playersNear(e.x, e.y, 24).length) return this.god(this.wards > 0 ? 'warded' : 'fight');
   }
   broadcast(msg) { for (const p of this.players.values()) p.send(msg); }
 
@@ -433,7 +452,8 @@ export class World {
       if (e.beacon !== undefined) {
         this.beaconOn[e.beacon] = true;
         this.broadcast({ t: 'beacon', i: e.beacon });
-        this.broadcast({ t: 'chat', kind: 'info', text: `The ${BIOMES[this.map.beacons[e.beacon].biome].name} beacon is free. Click it on the map to travel there.` });
+        this.broadcast({ t: 'chat', kind: 'info', text: `The ${BIOMES[this.map.beacons[e.beacon].biome].name.replace(/^The /, '')} beacon is free. Click it on the map to travel there.` });
+        if (Math.random() < 0.6) this.after(1800, () => this.god('beacon', { r: BIOMES[this.map.beacons[e.beacon].biome].name }));
       }
       if (def.role === 'hero') {
         this.broadcast({ t: 'chat', kind: 'god', from: 'The Rad Deity', text: `You broke my ${def.name}. Do you know how long those take to make?` });
