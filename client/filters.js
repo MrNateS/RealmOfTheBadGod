@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // chain of small screen filters. No sprite, tile or map changes, and nothing is downloaded.
 //
 // Besides the picture, filters can read
-//   mask(v)  what each pixel is: .r shots (1 enemy, .5 ours), .g figures, .b scenery and walls, .a warning marks
+//   mask(v)  what each pixel is: .r shots (1 enemy, .5 ours), .g figures, .b scenery and walls, .a circles where a bomb will land
 //   W(v)     where in the game world it is, so patterns can stick to the ground instead of the screen
 //   soft(v)  a blurred copy of the picture so far
 //   glow(v)  light given off by shots and torches
@@ -56,7 +56,7 @@ export const FILTERS = {
 
   // --- shape and texture of the picture
   pixels: ({ size = 4 }) => `c=src((floor(q/${f(size)})+.5)*${f(size)}*S/R);`,
-  kuwahara: ({ r = 6, rings = 3, sharp = 10 }) => `vec3 sum=vec3(0.); float all=0.; for(int k=0;k<8;k++){ vec3 m=c,s=c*c; float n=1.; for(int j=1;j<=${rings};j++) for(int a=-2;a<=2;a++){ float t=(float(k)+float(a)*.22)*PI/4.; vec3 x=src(v+vec2(cos(t),sin(t))*float(j)*${f(r / rings)}*S/R); m+=x; s+=x*x; n+=1.; }
+  kuwahara: ({ r = 6, rings = 2, sharp = 10 }) => `vec3 sum=vec3(0.); float all=0.; for(int k=0;k<8;k++){ vec3 m=c,s=c*c; float n=1.; for(int j=1;j<=${rings};j++) for(int a=-1;a<=1;a++){ float t=(float(k)+float(a)*.33+float(j)*.5)*PI/4.; vec3 x=src(v+vec2(cos(t),sin(t))*float(j)*${f(r / rings)}*S/R); m+=x; s+=x*x; n+=1.; }
     m/=n; s=abs(s/n-m*m); float w=1./(1.+pow(${f(sharp)}*14.*sqrt(s.r+s.g+s.b),6.)); sum+=m*w; all+=w; } c=sum/max(all,1e-6);`,
   blur: ({ amt = 1 }) => `c=mix(c,soft(v),${f(amt)});`,
   bloom: ({ amt = 0.6, from = 0.5 }) => `vec3 b=soft(v); c+=max(b-${f(from)},0.)*${f(amt)}/(1.-${f(from)});`,
@@ -135,7 +135,8 @@ export const FILTERS = {
 
   // --- last touches that keep the game playable: put figures and shots back on top
   figures: ({ amt = 1, sat = 1, bri = 1, halo = '', w = 2.5, tint = '#ffffff', props = 0 }) => `${halo ? `float hl=0.; for(int i=0;i<10;i++){ float a=float(i)*.6283; hl=max(hl,mask(v+vec2(cos(a),sin(a))*${f(w)}*S/R).g); } c=mix(c,${rgb(halo)},hl*(1.-mask(v).g)*.9);` : ''} c=mix(c,sat(raw(v),${f(sat)})*${f(bri)}*${rgb(tint)},step(.5,mask(v).g)*${f(amt)}${props ? `+step(.5,mask(v).b)*${f(props)}` : ''});`,
-  shots: ({ enemy = '', ours = '', halo = '#17131f', w = 2.5, bri = 1.1, soft: s = 0, own = 0 }) => `float m=mask(v).r,h=0.; for(int i=0;i<12;i++){ float a=float(i)*.5236; h=max(h,step(.75,mask(v+vec2(cos(a),sin(a))*${f(w)}*(i%2==0?1.:.55)*S/R).r)); } c=mix(c,${rgb(halo)},h*(1.-step(.3,m))*${f(1 - s)}); vec3 x=${own ? 'c' : 'raw(v)'}; float l=.45+.75*lum(x); if(m>.75) c=${enemy ? `${rgb(enemy)}*mix(1.,l,.6)*${f(bri)}` : `x*${f(bri)}`}; else if(m>.3) c=${ours ? `${rgb(ours)}*mix(1.,l,.6)` : 'x'};`,
+  shots: ({ enemy = '', ours = '', halo = '#17131f', w = 2.5, bri = 1.1, soft: s = 0, own = 0 }) => `vec4 z=mask(v); if(z.a>.5){ float e=0.; for(int i=0;i<8;i++){ float a=float(i)*PI/4.; vec4 o=mask(v+vec2(cos(a),sin(a))*3.*S/R); e=max(e,step(o.a+o.r+o.g+o.b,.1)); } vec3 k=${rgb(enemy || '#ff4a2a')}; c=mix(mix(c,k,.3),k,e*.9); }
+    float m=z.r,h=0.; for(int i=0;i<12;i++){ float a=float(i)*.5236; h=max(h,step(.75,mask(v+vec2(cos(a),sin(a))*${f(w)}*(i%2==0?1.:.55)*S/R).r)); } c=mix(c,${rgb(halo)},h*(1.-step(.3,m))*${f(1 - s)}); vec3 x=${own ? 'c' : 'raw(v)'}; float l=.45+.75*lum(x); if(m>.75) c=${enemy ? `${rgb(enemy)}*mix(1.,l,.6)*${f(bri)}` : `x*${f(bri)}`}; else if(m>.3) c=${ours ? `${rgb(ours)}*mix(1.,l,.6)` : 'x'};`,
 };
 
 const quad = new THREE.PlaneGeometry(2, 2);
@@ -178,7 +179,7 @@ export class Filters {
     return new THREE.ShaderMaterial({ uniforms: m.uniforms, side: m.side, transparent: true, blending: THREE.NoBlending,
       vertexShader: m.vertexShader.replace('void main(){', 'attribute float iKind; varying float kind; void main(){ kind=iKind;'),
       fragmentShader: m.fragmentShader.replace('void main(){', 'varying float kind; void main(){ if(kind>3.5&&kind<4.5) discard;')
-        .replace(/gl_FragColor=.*?;/, 'gl_FragColor=kind<.5?vec4(0.,0.,1.,0.):kind<1.5?vec4(0.,1.,0.,0.):kind<2.5?vec4(1.,0.,0.,0.):kind<3.5?vec4(.5,0.,0.,0.):vec4(0.,0.,0.,a);') });
+        .replace(/gl_FragColor=.*?;/, 'gl_FragColor=kind<.5?vec4(0.,0.,1.,0.):kind<1.5?vec4(0.,1.,0.,0.):kind<2.5?vec4(1.,0.,0.,0.):kind<3.5?vec4(.5,0.,0.,0.):kind<5.5?vec4(0.):vec4(0.,0.,0.,1.);') });
   }
   free() { for (const k of ['raw', 'marks', 'a', 'b', 's1', 's2', 'g1', 'g2']) { this[k]?.depthTexture?.dispose(); this[k]?.dispose(); this[k] = null; } }
   resize() { if (this.look) { this.free(); this.make(); } }

@@ -26,7 +26,7 @@ You start in the Hearth, a safe hub with your vault. A portal leads to a realm: 
 | Key | Opens |
 | --- | --- |
 | `T` `G` `B` | People and trading, guild, pets |
-| `J` `K` `L` | Season, stars and boosts, shop |
+| `J` `K` `O` | Season, stars and boosts, shop |
 
 ## How it stays light on traffic
 
@@ -46,9 +46,9 @@ Up to 18 computer-controlled players share the world, and are marked "AI" by the
 
 ## Looks
 
-`[` and `]` step through 50 picture filters while playing. A look is a chain of small screen filters (`client/looks.js`) run over the finished frame (`client/filters.js`), so no sprite, tile or map changes and nothing is sent or downloaded. With no look chosen the game draws exactly as before.
+`L` steps through 17 picture filters while playing, and Shift + `L` goes back. The browser remembers the choice. A look is a chain of small screen filters (`client/looks.js`) run over the finished frame (`client/filters.js`), so no sprite, tile or map changes and nothing is sent or downloaded. With no look chosen the game draws exactly as before.
 
-Filters can tell shots, figures and scenery apart, and every look draws enemy shots last so they stay readable. To add a look, add a line to the list.
+Filters can tell shots, figures and scenery apart, and every look draws enemy shots last so they stay readable. To add a look, add a line to `LOOKS`; 33 more finished ones wait in `SPARE`.
 
 ## Radio
 

@@ -7,7 +7,7 @@ import { PETS, MAX_PETS, petNeeds, petDoes, foodValue, SHOP, GUILD_COST, STAR_GO
 import { $, el } from './ui.js';
 import { icon } from './sprites.js';
 
-const MENU = [['people', 'People', 'T'], ['guild', 'Guild', 'G'], ['pets', 'Pets', 'B'], ['season', 'Season', 'J'], ['stars', 'Stars', 'K'], ['shop', 'Shop', 'L']];
+const MENU = [['people', 'People', 'T'], ['guild', 'Guild', 'G'], ['pets', 'Pets', 'B'], ['season', 'Season', 'J'], ['stars', 'Stars', 'K'], ['shop', 'Shop', 'O']];
 const RANKS = ['Member', 'Officer', 'Leader'];
 const button = (textContent, onclick, more = {}) => el('button', { textContent, onclick, ...more });
 const text = (textContent, tag = 'p') => el(tag, { textContent });

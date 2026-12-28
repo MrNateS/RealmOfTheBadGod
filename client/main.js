@@ -83,8 +83,7 @@ addEventListener('keydown', (e) => {
     case 'Period': radio.step(1); break;
     case 'KeyP': radio.toggle(); break;
     case 'KeyZ': view.yaw = 0; break;
-    case 'BracketLeft': look(-1); break;
-    case 'BracketRight': look(1); break;
+    case 'KeyL': look(e.shiftKey ? -1 : 1); break;
     case 'Space': dash(); break;
     case 'KeyR': if (portal) send({ t: 'enter', id: portal.id }); break;
     case 'Escape': if (panels.open) panels.close(); else if (!$('#bigMap').hidden) ui.toggleMap(false); else if (world.info.kind === 'hearth') send({ t: 'quit' }); break;
@@ -113,11 +112,16 @@ function dash() {
   let [x, y] = heading(); if (!x && !y) { const [ax, ay] = view.pick(mouse.x, mouse.y); x = ax - world.x; y = ay - world.y; }
   if (world.dash(performance.now(), x, y)) { send({ t: 'dash', at: world.t }); sfx.play('dash'); }
 }
-/** Step through the picture filters; past either end is the plain picture. */
+const LOOK = 'badgod.look';
+let lookTimer = 0;
+/** Step through the picture filters. After the last one comes the original picture. */
 function look(step) {
-  const n = LOOKS.length + 1, i = (LOOKS.indexOf(view.filters.look) + 1 + step + n) % n; view.filters.set(LOOKS[i - 1] ?? null);
-  ui.log({ kind: 'info', text: i ? `Look ${i} of ${LOOKS.length}: ${LOOKS[i - 1].name}.` : 'Original look.' });
+  const n = LOOKS.length + 1, i = (LOOKS.indexOf(view.filters.look) + 1 + step + n) % n, l = LOOKS[i - 1];
+  view.filters.set(l ?? null); saved.set(l?.key ?? '', LOOK);
+  $('#look b').textContent = l?.name ?? 'Original'; $('#look small').textContent = l ? `${i} of ${LOOKS.length}` : 'No filters';
+  $('#look').hidden = false; clearTimeout(lookTimer); lookTimer = setTimeout(() => { $('#look').hidden = true; }, 2200);
 }
+view.filters.set(LOOKS.find((l) => l.key === saved.get(LOOK)) ?? null);
 let skillAt = 0;
 function skill() { const now = performance.now(); if (!world || now - skillAt < 250) return; skillAt = now; const [x, y] = view.pick(mouse.x, mouse.y); send({ t: 'ability', x, y }); }
 
@@ -188,7 +192,7 @@ export function draw(now) {
 
   const W = world, t = W.t, g = view.g; view.begin(W.x, W.y, now / 1000, dt);
   W.map.beacons.forEach((b, i) => { if (Math.hypot(b.x - W.x, b.y - W.y) < VIEW_R) { view.shadow(b.x, b.y, 1.6); view.stand('beacon', b.x, b.y, 2.2, { tint: W.on[i] ? '#ffffff' : '#70707f' }); } });
-  for (const b of W.bombs) { const k = Math.min(1, (t - b.t) / b.a.life); if (k < 0) continue; if (k < 1) { view.disc(b.x, b.y, b.a.radius, b.a.color, 0.22); view.disc(b.x, b.y, b.a.radius * k, b.a.color, 0.3); } else view.disc(b.x, b.y, b.a.radius * 1.1, '#ffffff', 0.5); }
+  for (const b of W.bombs) { const k = Math.min(1, (t - b.t) / b.a.life); if (k < 0) continue; if (k < 1) { view.disc(b.x, b.y, b.a.radius, b.a.color, 0.22, true); view.disc(b.x, b.y, b.a.radius * k, b.a.color, 0.3, true); } else view.disc(b.x, b.y, b.a.radius * 1.1, '#ffffff', 0.5); }
   let near = null, nd = 2.6;
   const people = [];
   for (const e of W.ents.values()) {

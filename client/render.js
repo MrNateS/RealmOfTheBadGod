@@ -9,7 +9,7 @@ import { Filters } from './filters.js';
 // figures cost about as much as one.
 const MAX = 6000, STRIDE = 16, VIEW = VIEW_R + 2;
 // What each sprite is, so a look can treat them differently (see filters.js).
-export const IS = { SCENERY: 0, FIGURE: 1, ENEMY_SHOT: 2, OUR_SHOT: 3, SHADOW: 4, MARK: 5 };
+export const IS = { SCENERY: 0, FIGURE: 1, ENEMY_SHOT: 2, OUR_SHOT: 3, SHADOW: 4, MARK: 5, DANGER: 6 };
 const MAX_WALLS = 3200, PALETTE = 128;
 const tmp = new THREE.Color();
 const colors = new Map();
@@ -156,7 +156,7 @@ export class Renderer {
   shot(name, x, y, size, turn, color, ours) { this.push(name, x, y, 0.45, 1, size, size, turn, 0, rgb(color), 1, false, ours ? IS.OUR_SHOT : IS.ENEMY_SHOT); }
   spark(x, y, z, size, color, alpha) { this.push('dot', x, y, z, 0, size, size, 0, 0, rgb(color), -alpha, false, IS.MARK); }
   /** Filled warning circle or ring of dots on the ground. */
-  disc(x, y, r, color, alpha) { this.push('shadow', x, y, 0.05, 1, r * 2, r * 2, 0, 0, rgb(color), -alpha, false, IS.MARK); }
+  disc(x, y, r, color, alpha, danger) { this.push('shadow', x, y, 0.05, 1, r * 2, r * 2, 0, 0, rgb(color), -alpha, false, danger ? IS.DANGER : IS.MARK); }
 
   end() {
     this.sprites.geometry.instanceCount = this.n;
