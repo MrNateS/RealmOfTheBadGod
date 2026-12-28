@@ -27,7 +27,7 @@ export class World {
   constructor(game, kind, seed, opts = {}) {
     Object.assign(this, { game, kind, seed, name: opts.name ?? DUNGEONS[kind]?.name ?? kind, origin: opts.origin ?? null });
     this.map = generate(kind, seed);
-    this.ents = new Map(); this.players = new Map(); this.enemies = new Map(); this.portals = new Map(); this.bags = new Map(); this.devices = new Set();
+    this.ents = new Map(); this.players = new Map(); this.enemies = new Map(); this.portals = new Map(); this.bags = new Map(); this.devices = new Set(); this.big = new Set();   // guardians, champions and bosses
     this.grid = new Map(); this.nextId = 1;
     this.volleys = []; this.pshots = []; this.newVolleys = []; this.newVfx = []; this.oldVolleys = []; this.oldVfx = [];
     this.emptySince = game.now; this.score = 0; this.closing = 0; this.closed = false; this.timers = [];
@@ -57,7 +57,7 @@ export class World {
   }
   removeEnt(e) {
     this.ents.delete(e.id); this.grid.get(e.cell)?.delete(e);
-    this.players.delete(e.id); this.enemies.delete(e.id); this.portals.delete(e.id); this.bags.delete(e.id); this.active.delete(e); this.devices.delete(e);
+    this.players.delete(e.id); this.enemies.delete(e.id); this.big.delete(e); this.portals.delete(e.id); this.bags.delete(e.id); this.active.delete(e); this.devices.delete(e);
     e.gone = true;
   }
   /** Everything in the grid cells that touch this circle. Callers check exact distance. */
@@ -79,8 +79,8 @@ export class World {
   spawnEnemy(key, x, y, extra = {}) {
     const def = E[key];
     const e = { kind: KIND.ENEMY, type: def.id, def, x: snap(x), y: snap(y), hx: x, hy: y, hp: def.hp, maxHp: def.hp, hpByte: 255, fx: 0,
-      cd: [], spin: Math.random() * 6.28, dmg: null, phase: -1, crowd: 1, dir: Math.random() * 6.28, turnAt: 0, spawnAt: 0, kids: 0, invulnUntil: 0, ...extra };
-    this.addEnt(e); this.enemies.set(e.id, e);
+      cd: [], spin: Math.random() * 6.28, dmg: null, phase: -1, crowd: 1, dir: Math.random() * 6.28, turnAt: 0, spawnAt: 0, seenAt: -1e9, lookAt: 0, eye: null, kids: 0, invulnUntil: 0, ...extra };
+    this.addEnt(e); this.enemies.set(e.id, e); if (def.role) this.big.add(e);
     if (def.ward) this.wards++;
     if (def.biome) this.count[def.biome] = (this.count[def.biome] ?? 0) + 1;
     this.setPhase(e, 0, true);
@@ -215,7 +215,8 @@ export class World {
     else if (this.kind !== 'realm') { this.newVolleys.length = this.newVfx.length = 0; if (this.steps % 20) return; }
     if (!this.safe && this.players.size) {
       if (this.steps % 5 === 1) this.wake();
-      for (const e of this.active) this.stepEnemy(e, now);
+      // What nobody but AI players can see moves in bigger, rarer steps.
+      for (const e of this.active) if (now - e.seenAt < 1000 || e.def.role) this.stepEnemy(e, now, SIM_MS); else if ((this.steps + e.id) % 4 === 0) this.stepEnemy(e, now, SIM_MS * 4);
       if (this.devices.size) this.stepDevices(now);
       this.stepShots(now);
     }
@@ -235,7 +236,7 @@ export class World {
   after(ms, fn) { this.timers.push({ at: this.game.now + ms, fn }); }
   wake() {
     this.active.clear();
-    for (const p of this.players.values()) for (const e of this.near(p.x, p.y, ACTIVE_R)) if (e.kind === KIND.ENEMY) this.active.add(e);
+    for (const p of this.players.values()) for (const e of this.near(p.x, p.y, ACTIVE_R)) if (e.kind === KIND.ENEMY) { this.active.add(e); if (!p.ai) e.seenAt = this.game.now; }
   }
   stepRealm(now) {
     if (this.closing) { if (now >= this.closing && !this.closed) { this.closed = true; this.game.toCastle(this); } return; }
@@ -268,15 +269,19 @@ export class World {
   }
   broadcast(msg) { for (const p of this.players.values()) p.send(msg); }
 
-  stepEnemy(e, now) {
+  stepEnemy(e, now, ms) {
     if (e.gone) return;
-    const act = e.act, dt = SIM_MS / 1000;
+    const act = e.act, dt = ms / 1000;
     if (e.fxs) { let on = 0; for (const [bit, until] of e.fxs) if (now < until) on |= bit; else e.fxs.delete(bit); e.status = on; if (!e.fxs.size) e.fxs = null; }
     if (e.status & FX.STASIS) { e.fx = FX.STASIS | FX.INVULN; return; }
-    let target = null, best = (act.sight * act.sight);
-    for (const p of this.players.values()) {
-      const d = dist2(p.x, p.y, e.x, e.y);
-      if (d < best && now > p.safeUntil && !(p.fx & FX.INVISIBLE)) { best = d; target = p; }
+    const sight = act.sight * act.sight, can = (p) => now > p.safeUntil && !(p.fx & FX.INVISIBLE);
+    let target = e.eye, best = target && target.world === this && !target.gone && can(target) ? dist2(target.x, target.y, e.x, e.y) : Infinity;
+    // It looks around for someone closer a few times a second, not at every step.
+    if (best >= sight) { target = null; best = sight; }
+    if (now >= e.lookAt) {
+      e.lookAt = now + 150 + (e.id & 3) * 50;
+      for (const p of this.players.values()) { const d = dist2(p.x, p.y, e.x, e.y); if (d < best && can(p)) { best = d; target = p; } }
+      e.eye = target;
     }
     for (const o of this.devices) if (o.type === DEVICE.DECOY) { const d = dist2(o.x, o.y, e.x, e.y); if (d < best * 1.8 && d < act.sight * act.sight) { best = d; target = o; } }
     const warded = e.def.warded && this.wards > 0;
@@ -502,7 +507,7 @@ export class World {
     for (const p of this.players.values()) {
       if (p.ai) { p.hits.length = 0; continue; }
       // Nothing dangerous close by: half as many packets. Each one costs more than its contents.
-      const calm = now > p.busyUntil && !p.hits.length;
+      const calm = !this.safe && now > p.busyUntil && !p.hits.length;   // a safe place is already sent less often (see game.js)
       if (calm && (this.sendTick + p.id) & 1) { p.missed = true; continue; }
       if (p.congested()) continue;
       const known = p.known, enter = [], leave = [], move = [], nudge = [], hp = [], fire = [], eff = [];
@@ -522,7 +527,7 @@ export class World {
         if (k.pos !== pos && (seen + e.id) % (d < NEAR_R * NEAR_R ? 1 : d < FAR_R * FAR_R ? 2 : 4) === 0 && move.length < 250) {
           // A short step fits in two bytes; anything longer sends the full position.
           const dx = Math.floor(pos / 65536) - Math.floor(k.pos / 65536), dy = pos % 65536 - k.pos % 65536; k.pos = pos;
-          if (dx >= -128 && dx < 128 && dy >= -128 && dy < 128 && nudge.length < 750) nudge.push(e.id, dx, dy); else move.push(e);
+          if (dx >= -128 && dx < 128 && dy >= -128 && dy < 128 && nudge.length < 250) nudge.push(e.id * 65536 + (dx + 128) * 256 + dy + 128); else move.push(e);
         }
         if (e.kind === KIND.ENEMY && d < CALM_R * CALM_R) p.busyUntil = now + 1500;
         if (k.hp !== e.hpByte && hp.length < 250) { k.hp = e.hpByte; hp.push(e); }
@@ -548,8 +553,8 @@ export class World {
       if (enter.length) { w.u8(enter.length); for (const e of enter) writeEnter(w, e); }
       if (leave.length) { w.u8(leave.length); for (const id of leave) w.u16(id); }
       if (move.length) { w.u8(move.length); for (const e of move) { w.u16(e.id); w.u16(q(e.x)); w.u16(q(e.y)); } }
-      if (nudge.length) { w.u8(nudge.length / 3); for (let i = 0; i < nudge.length; i += 3) { w.u16(nudge[i]); w.i8(nudge[i + 1]); w.i8(nudge[i + 2]); } }
-      if (hp.length) { w.u8(hp.length); for (const e of hp) { w.u16(e.id); w.u8(e.hpByte); } }
+      if (nudge.length) { let id = 0; w.u8(nudge.length); nudge.sort((a, b) => a - b); for (const n of nudge) { const at = Math.floor(n / 65536); w.step(at - id); id = at; w.i8((n >> 8 & 255) - 128); w.i8((n & 255) - 128); } }
+      if (hp.length) { let id = 0; w.u8(hp.length); hp.sort((a, b) => a.id - b.id); for (const e of hp) { w.step(e.id - id); id = e.id; w.u8(e.hpByte); } }
       if (fire.length) { w.u8(fire.length / 2); for (let i = 0; i < fire.length; i += 2) { w.u16(fire[i]); w.u8(fire[i + 1]); } }
       if (eff.length) { w.u8(eff.length); for (const e of eff) { w.u16(e.id); w.u32(e.fx); } }
       if (vol.length) { w.u8(vol.length); for (const v of vol) { w.u16(v.a.id); w.u16(q(v.x)); w.u16(q(v.y)); w.u16(v.pa); w.u8(Math.min(255, now - v.t)); } }

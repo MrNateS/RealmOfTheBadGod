@@ -70,6 +70,8 @@ The game keeps its accounts in memory and writes changes in batches (`server/db.
 
 `render.yaml` describes the hosting: the game, its old address (`server/moved.js` forwards visitors and carries their saved account along; keep it, since the game's `SAVE_SECRET` is read from that service), and one free Postgres database. **Render deletes free databases about 30 days after they are created**, so replace it or upgrade before then. Keep `SAVE_SECRET` the same, or signed copies stop working.
 
+`npm run build` also packs everything a live server needs into `dist/`: the page already compressed, and the server in one file. Three.js is included without the parts the game never uses (`tools/build.js`); if a new feature needs one of them, take it off that list.
+
 ## Load test
 
     npm run loadtest -- 300 20            # 300 players hunting for 20 seconds

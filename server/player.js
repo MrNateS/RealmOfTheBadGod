@@ -157,8 +157,7 @@ export class Player {
   /** Point the player at the most rewarding fight they can handle, and show nearby boss health. */
   watchQuest() {
     const w = this.world; let quest = null, qs = -1e9, boss = null, bd = 16 * 16;
-    for (const e of w.enemies.values()) {
-      if (!e.def.role) continue;
+    for (const e of w.big) {
       const d = dist2(e.x, e.y, this.x, this.y);
       if (d < bd) { bd = d; boss = e; }
       if (e.def.lvl > this.level + 3 && w.kind === 'realm') continue;

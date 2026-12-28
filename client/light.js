@@ -17,23 +17,22 @@ const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a
 // lamps() is the light from everything that glows, sunlit() how much sun reaches a spot.
 const HEAD = `uniform sampler2D tLight,tShade; uniform vec3 SUN,SUNC,AMB; 
 vec3 lamps(vec2 u){ vec3 l=texture2D(tLight,u).rgb; float m=max(l.r,max(l.g,l.b)); return m<.001?vec3(0.):l*(1.-exp(-m))/m; }
-bool figure(vec2 u){ vec4 m=mask(u); return m.g+m.b>.5; }
 // How much sun reaches this spot. The shadow picture holds the sum in r and how much ground was counted in g, so figures never smear into it.
-float sunlit(){ vec2 k=texture2D(tShade,v).rg; float s=k.g>.02?k.r/k.g:1.; return figure(v)?1.:s; }
+float sunlit(vec4 M){ vec2 k=texture2D(tShade,v).rg; float s=k.g>.02?k.r/k.g:1.; return M.g+M.b>.5?1.:s; }
 `;
 // Shadows are drawn as the outline of each thing laid along the ground, away from the sun, so what is off screen casts one too.
-// They get lighter toward the tip. This then leaves out everything that is not ground, before the blur.
-const SHADE = 'if(figure(v)||mask(v).r>.1) c=vec3(0.); else c=vec3(c.r,1.,0.);';
+// They get lighter toward the tip. This then blurs them a little, counting only the ground.
+const SHADE = `c=vec3(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 u=v+vec2(x,y)*SOFT; vec4 m=mask(u); if(m.r>.1||m.g+m.b>.5) continue; float w=exp(-1.28*float(x*x+y*y)); c+=vec3(src(u).r,1.,0.)*w; } c/=2.42;`;
 const CAST = 'uniform vec2 LAY; varying float far; ';
 // Shots stay bright whatever the hour, and so do the circles where a bomb will land.
-const KEEP = 'vec4 kp=mask(v); vec3 o0=raw(v); if(kp.r>.1) c=kp.r>.4?o0*1.12:o0; else if(kp.a>.5) c=mix(c,o0,.55);';
-const LIT = 'li=mix(li,max(li,vec3(.45)),step(.5,mask(v).g)); c=o*li+(o*.95+.05)*l*(1.15-.72*min(1.,lum(li)));';
+const KEEP = 'if(M.r>.1) c=M.r>.4?o*1.12:o; else if(M.a>.5) c=mix(c,o,.55);';
+const LIT = 'li=mix(li,max(li,vec3(.45)),step(.5,M.g)); c=o*li+(o*.95+.05)*l*(1.15-.72*min(1.,lum(li)));';
 
 /** The light everywhere, then the sun or moon, through the day. `room` is for dungeons, which have no sky, `lamp` is what players carry, `reach` and `power` scale the light of attacks. */
 export const OPEN_SKY = {
   sky: { night: ['#39456f', '#33406a'], dawn: ['#8a6f8f', '#ffb27a'], day: ['#a9b3c4', '#6d6652'], dusk: ['#7d5f8a', '#ff8f5a'] },
   room: '#c8c2d6', lamp: ['#ffd9a8', 5.5, 0.5], reach: 1.15, power: 1.05,
-  body: `vec3 o=c,l=lamps(v); vec3 li=AMB+SUNC*sunlit(); ${LIT}`,
+  body: `vec4 M=mask(v); vec3 o=c,l=lamps(v); vec3 li=AMB+SUNC*sunlit(M); ${LIT}`,
 };
 const NAMES = ['night', 'night', 'dawn', 'day', 'day', 'dusk', 'night', 'night'], AT = [0, 0.2, 0.27, 0.37, 0.64, 0.745, 0.83, 1];
 /** Light at an hour from 0 to 1, where 0 is midnight and 0.5 is noon. */
@@ -50,23 +49,22 @@ export function skyAt(style, hour) {
 export class Lights {
   constructor(view, filters) {
     this.view = view; this.filters = filters; this.style = null; this.n = 0; this.hour = 0.5; this.built = new Map();
-    this.u = { tLight: { value: null }, tShade: { value: null }, LAY: { value: new THREE.Vector2() }, SUN: { value: new THREE.Vector3(0, 1, 0) }, SUNC: { value: new THREE.Vector3() }, AMB: { value: new THREE.Vector3(1, 1, 1) }, CR: { value: new THREE.Vector3(1, 0, 0) }, CU: { value: new THREE.Vector3(0, 1, 0) }, LR: { value: new THREE.Vector2() } };
-    this.shade = filters.shader(HEAD, SHADE, this.u); this.sun = 0;   // how strongly the sun or moon casts shadows, 0 to 1
+    this.u = { tLight: { value: null }, tShade: { value: null }, LAY: { value: new THREE.Vector2() }, SOFT: { value: new THREE.Vector2() }, CF: { value: new THREE.Vector3() }, EYE: { value: new THREE.Vector3() }, TAN: { value: new THREE.Vector4() }, SUN: { value: new THREE.Vector3(0, 1, 0) }, SUNC: { value: new THREE.Vector3() }, AMB: { value: new THREE.Vector3(1, 1, 1) }, CR: { value: new THREE.Vector3(1, 0, 0) }, CU: { value: new THREE.Vector3(0, 1, 0) }, LR: { value: new THREE.Vector2() } };
+    this.shade = [false, true].map((coded) => filters.shader(`${HEAD} uniform vec2 SOFT;`, SHADE, this.u, coded)); this.sun = 0;   // how strongly the sun or moon casts shadows, 0 to 1
     const g = this.geo = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     this.data = new Float32Array(MAX * STRIDE); this.buf = new THREE.InstancedInterleavedBuffer(this.data, STRIDE); this.buf.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('iAt', new THREE.InterleavedBufferAttribute(this.buf, 4, 0)); g.setAttribute('iCol', new THREE.InterleavedBufferAttribute(this.buf, 4, 4));
     // Each light only touches the part of the screen it can reach.
     this.mat = new THREE.ShaderMaterial({ uniforms: { ...filters.u, ...this.u }, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthTest: false, depthWrite: false,
       vertexShader: 'attribute vec4 iAt,iCol; uniform mat4 VP; uniform vec3 CR,CU; varying vec4 at,col; void main(){ at=iAt; col=iCol; gl_Position=VP*vec4(iAt.xyz+(CR*position.x+CU*position.y)*iAt.w*1.06,1.); }',
-      fragmentShader: `precision highp float; varying vec4 at,col; uniform sampler2D tDepth; uniform mat4 IVP; uniform vec2 LR;
-        vec3 W(vec2 u){ vec4 h=IVP*vec4(vec3(u,texture2D(tDepth,u).r)*2.-1.,1.); return h.xyz/h.w; }
-        void main(){ vec2 v=gl_FragCoord.xy/LR; vec3 w=W(v),d=at.xyz-w; float k=dot(d,d)/(at.w*at.w); if(k>=1.) discard; float f=(1.-k)*(1.-k);
+      fragmentShader: `precision highp float; varying vec4 at,col; uniform sampler2D tDepth; uniform vec2 LR; uniform vec3 CR,CU,CF,EYE; uniform vec4 TAN;   // TAN: half width and height of the view at distance 1, then what turns depth into distance
+        void main(){ vec2 v=gl_FragCoord.xy/LR,n=(v*2.-1.)*TAN.xy; vec3 w=EYE+(CF+CR*n.x+CU*n.y)*(TAN.z/(TAN.w-texture2D(tDepth,v).r)),d=at.xyz-w; float k=dot(d,d)/(at.w*at.w); if(k>=1.) discard; float f=(1.-k)*(1.-k);
           gl_FragColor=vec4(col.rgb*f,1.); }` });
     this.scene = new THREE.Scene(); const mesh = new THREE.Mesh(g, this.mat); mesh.frustumCulled = false; this.scene.add(mesh);
     this.flecks = []; this.last = new Set();
   }
-  set(style) { this.style = style; this.flecks.length = 0; this.last.clear(); if (style && !this.built.has(style)) this.built.set(style, this.filters.shader(HEAD, `${style.body} ${KEEP}`, this.u)); this.filters.refresh(); }
-  get pass() { return this.built.get(this.style); }
+  set(style) { this.style = style; this.flecks.length = 0; this.last.clear(); if (style && !this.built.has(style)) this.built.set(style, [false, true].map((coded) => this.filters.shader(HEAD, `${style.body} ${KEEP}`, this.u, coded))); this.filters.refresh(); }
+  get pass() { return this.built.get(this.style)[this.filters.look ? 0 : 1]; }
 
   /** Start a frame. `kind` is the kind of place, `t` the shared game clock. */
   begin(kind, t) {
@@ -159,12 +157,13 @@ export class Lights {
     v.sprites.geometry = shape; v.sprites.material = sm; v.walls.material = wm; v.ground.visible = true; gl.setClearColor(bg, 1);
   }
 
-  /** Add up the lights of this frame. Drawn at half size, since light has no fine detail. */
+  /** Add up the lights of this frame. Drawn at a quarter size, since light has no fine detail. */
   gather(to, shade, spare) {
-    const e = this.view.camera.matrixWorld.elements, u = this.u, gl = this.view.gl; u.CR.value.set(e[0], e[1], e[2]); u.CU.value.set(e[4], e[5], e[6]); u.LR.value.set(to.width, to.height); u.tLight.value = to.texture;
+    const e = this.view.camera.matrixWorld.elements, u = this.u, gl = this.view.gl; u.CR.value.set(e[0], e[1], e[2]); u.CU.value.set(e[4], e[5], e[6]); u.CF.value.set(-e[8], -e[9], -e[10]); u.EYE.value.set(e[12], e[13], e[14]); u.LR.value.set(to.width, to.height);
+    const cam = this.view.camera, tall = Math.tan(cam.fov * Math.PI / 360), k = cam.far / (cam.far - cam.near); u.TAN.value.set(tall * cam.aspect, tall, k * cam.near, k); u.tLight.value = to.texture;
     this.geo.instanceCount = this.n; this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.n * STRIDE); this.buf.needsUpdate = true;
     const bg = gl.getClearColor(this.bg ??= new THREE.Color()); gl.setClearColor(0x000000, 0); gl.setRenderTarget(to); gl.clear(); if (this.n) gl.render(this.scene, this.view.camera); gl.setClearColor(bg, 1);
-    u.tShade.value = shade.texture; if (this.sun > 0) { this.cast(shade); this.filters.pass(this.shade, shade.texture, spare); this.filters.soften(spare.texture, shade, spare, 1.7 * shade.height / 450 * 1.5 / this.view.zoom); }
+    u.tShade.value = spare.texture; if (this.sun > 0) { this.cast(shade); const r = 1.6 * shade.height / 450 / this.view.zoom * 1.5; u.SOFT.value.set(r / shade.width, r / shade.height); this.filters.pass(this.shade[this.filters.look ? 0 : 1], shade.texture, spare); }
   }
 }
 // Scenery that gives off light: color, reach, strength.

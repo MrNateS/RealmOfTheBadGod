@@ -136,7 +136,7 @@ export class ClientWorld {
     this.vfx = this.vfx.filter((v) => now - v.at < 700); this.texts = this.texts.filter((v) => now - v.at < 900); this.bombs = this.bombs.filter((b) => t < b.t + b.a.life + 250);
     // Standing still with nothing around needs fewer reports.
     const quiet = !this.moving && !this.pending.length && !(this.dashLeft > 0) && this.x === this.sentX && this.y === this.sentY && (this.safe || !this.foes);
-    const every = quiet ? INPUT_MS * 4 : INPUT_MS;
+    const every = quiet ? INPUT_MS * 4 : this.safe ? INPUT_MS * 2 : INPUT_MS;
     if (now - this.sentAt < every) return null;
     this.sentAt = now - this.sentAt > every * 2 ? now : this.sentAt + every; this.sentX = this.x; this.sentY = this.y;
     const shots = this.pending.splice(0, 8);

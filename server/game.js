@@ -4,7 +4,7 @@ import { Crowd } from './ai.js';
 import { Social } from './social.js';
 import { handle } from './progress.js';
 import { CLASSES, unlocked } from '../shared/stats.js';
-import { SIM_MS, SEND_EVERY, REALM_CAP } from '../shared/constants.js';
+import { CALM_SEND, SIM_MS, SEND_EVERY, REALM_CAP } from '../shared/constants.js';
 import { DUNGEONS } from '../shared/enemies.js';
 import { dist2 } from '../shared/util.js';
 import { readInput } from '../shared/protocol.js';
@@ -14,10 +14,10 @@ const HEARTH_CAP = 70, DUNGEON_CAP = 40, MAX_REALMS = 8;
 const seed = () => Math.floor(Math.random() * 0xffffffff) >>> 0;
 
 export class Game {
-  constructor(store, { ai = 0 } = {}) {
+  constructor(store, { ai = 0, wait = false } = {}) {
     this.store = store; this.social = new Social(this); this.t0 = performance.now(); this.now = 0; this.steps = 0;
     this.worlds = new Set(); this.hearths = []; this.realms = []; this.byAccount = new Map(); this.tickMs = [];
-    this.addHearth(); this.addRealm();
+    this.addHearth(); if (!wait) this.addRealm();   // otherwise the first realm is made a moment later, by tidy()
     this.crowd = ai ? new Crowd(this, ai) : null;
   }
   clock() { return Math.floor(performance.now() - this.t0); }
@@ -43,7 +43,7 @@ export class Game {
       try { w.step(this.now); } catch (err) { console.error(`world ${w.name} step failed`, err); }
     }
     this.crowd?.step(this.now);
-    if (this.steps % SEND_EVERY === 0) for (const w of this.worlds) if (w.players.size) w.sendFrames(this.now);
+    if (this.steps % SEND_EVERY === 0) for (const w of this.worlds) if (w.players.size && (!w.safe || this.steps % (SEND_EVERY * CALM_SEND) === 0)) w.sendFrames(this.now);
     if (this.steps % 20 === 0) this.tidy();
   }
 
@@ -210,6 +210,6 @@ export class Game {
   async stop() { this.stopped = true; clearTimeout(this.timer); const all = [...this.byAccount.values()]; for (const c of all) this.leave(c); await this.store.close().catch(() => {}); for (const c of all) c.ws.close(1012, 'Server restarting'); }
   health() {
     const s = [...this.tickMs].sort((a, b) => a - b), at = (f) => +(s[Math.floor(s.length * f)] ?? 0).toFixed(1);
-    return { version: '2.4.2', players: this.byAccount.size, ai: this.crowd?.active ?? 0, savesKept: this.store.db.durable, worlds: this.worlds.size, realms: this.realms.map((r) => ({ name: r.name, players: r.players.size, enemies: r.enemies.size, score: r.pct ?? 0 })), stepMs: { median: at(0.5), p95: at(0.95), p99: at(0.99) }, memoryMB: Math.round(process.memoryUsage().rss / 1e6) };
+    return { version: '2.5.0', players: this.byAccount.size, ai: this.crowd?.active ?? 0, savesKept: this.store.db.durable, worlds: this.worlds.size, realms: this.realms.map((r) => ({ name: r.name, players: r.players.size, enemies: r.enemies.size, score: r.pct ?? 0 })), stepMs: { median: at(0.5), p95: at(0.95), p99: at(0.99) }, memoryMB: Math.round(process.memoryUsage().rss / 1e6) };
   }
 }

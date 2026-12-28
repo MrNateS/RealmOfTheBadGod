@@ -58,13 +58,14 @@ export class Renderer {
       fragmentShader: `precision highp float; varying vec2 p; uniform sampler2D uTiles,uPal; uniform vec2 uSize,uFocus; uniform float uTime; ${NOISE} ${FADE}
         vec4 look(vec2 q){ q=clamp(floor(q),vec2(0.),uSize-1.); float id=texture2D(uTiles,(q+.5)/uSize).r*255.; return texture2D(uPal,vec2((id+.5)/${PALETTE}.,.5)); }
         void main(){
+          float near=fade(p,uFocus); if(near<=0.){ gl_FragColor=vec4(${NIGHT},0.); return; }
           vec2 wob=vec2(n2(p*2.3),n2(p*2.3+40.))-.5;
           vec4 a=look(p+wob*.7);
           vec3 c=a.rgb;
           if(a.a>.9){ float w=n2(p*1.4+uTime*.35)+n2(p*2.1-uTime*.28); c*=.9+.1*floor(w*2.)/1.5; }
           else { c*=.95+.05*floor(n2(p*.8)*3.); c*=.97+.06*step(.8,h2(floor(p*4.))); }
           float edge=distance(a.rgb,look(p+wob*.7+vec2(0.,.16)).rgb); c*=1.-.16*step(.04,edge);
-          gl_FragColor=vec4(mix(${NIGHT},c,fade(p,uFocus)),1.); }`,
+          gl_FragColor=vec4(mix(${NIGHT},c,near),0.); }`,   // alpha says what a pixel is (see filters.js); the canvas itself is opaque
     }));
     this.ground.frustumCulled = false; this.scene.add(this.ground);
   }

@@ -21,6 +21,8 @@ export class Writer {
   i16(n) { this.need(2); this.v.setInt16(this.p, Math.max(-32768, Math.min(32767, n)), true); this.p += 2; }
   u32(n) { this.need(4); this.v.setUint32(this.p, n, true); this.p += 4; }
   str(s) { const b = new TextEncoder().encode(s).subarray(0, 255); this.u8(b.length); this.need(b.length); this.u.set(b, this.p); this.p += b.length; }
+  /** An id by how much it is above the last one: one byte for nearly all of them, in a sorted list. */
+  step(n) { if (n < 255) this.u8(n); else { this.u8(255); this.u16(n); } }
   done() { return this.u.slice(0, this.p); }
 }
 export class Reader {
@@ -31,6 +33,7 @@ export class Reader {
   u16() { const n = this.v.getUint16(this.p, true); this.p += 2; return n; }
   i16() { const n = this.v.getInt16(this.p, true); this.p += 2; return n; }
   u32() { const n = this.v.getUint32(this.p, true); this.p += 4; return n; }
+  step() { const n = this.u8(); return n < 255 ? n : this.u16(); }
   str() { const n = this.u8(); const s = new TextDecoder().decode(this.u.subarray(this.p, this.p + n)); this.p += n; return s; }
 }
 
@@ -61,7 +64,7 @@ export function writeEnter(w, e) {
 
 /** Decode one server frame into plain arrays. */
 export function readFrame(data) {
-  const r = new Reader(data), f = { time: r.u32(), enter: [], leave: [], move: [], nudge: [], hp: [], fire: [], effect: [], volley: [], damage: [], vfx: [], self: null };
+  let id = 0; const r = new Reader(data), f = { time: r.u32(), enter: [], leave: [], move: [], nudge: [], hp: [], fire: [], effect: [], volley: [], damage: [], vfx: [], self: null };
   const mask = r.u16();
   const each = (bit, list, fn) => { if (mask & bit) for (let n = r.u8(); n > 0; n--) list.push(fn()); };
   if (mask & SEC.SELF) f.self = { hp: r.u16(), mp: r.u16(), fx: r.u32() };
@@ -73,8 +76,8 @@ export function readFrame(data) {
   });
   each(SEC.LEAVE, f.leave, () => r.u16());
   each(SEC.MOVE, f.move, () => ({ id: r.u16(), x: r.u16() / POS, y: r.u16() / POS }));
-  each(SEC.NUDGE, f.nudge, () => ({ id: r.u16(), dx: r.i8() / POS, dy: r.i8() / POS }));
-  each(SEC.HP, f.hp, () => ({ id: r.u16(), hp: r.u8() / 255 }));
+  id = 0; each(SEC.NUDGE, f.nudge, () => ({ id: id += r.step(), dx: r.i8() / POS, dy: r.i8() / POS }));
+  id = 0; each(SEC.HP, f.hp, () => ({ id: id += r.step(), hp: r.u8() / 255 }));
   each(SEC.FIRE, f.fire, () => ({ id: r.u16(), angle: r.u8() }));
   each(SEC.EFFECT, f.effect, () => ({ id: r.u16(), fx: r.u32() }));
   each(SEC.VOLLEY, f.volley, () => ({ attack: r.u16(), x: r.u16() / POS, y: r.u16() / POS, angle: unpackAngle(r.u16()), t: f.time - r.u8() }));

@@ -1,7 +1,8 @@
-export const RULES = 12;           // raise when the network format or game data changes, so pages from before an update ask to be reloaded
+export const RULES = 13;           // raise when the network format or game data changes, so pages from before an update ask to be reloaded
 export const SIM_MS = 50;          // server simulation step
 export const SEND_EVERY = 2;       // network frame every N steps (10 per second)
-export const INPUT_MS = 100;       // browser sends its input this often
+export const INPUT_MS = 100;       // browser sends its input this often, or half as often where nothing can hurt it
+export const CALM_SEND = 3;        // and such a place sends one network frame in three
 export const VIEW_R = 28;          // tiles a player can see
 export const NEAR_R = 9;           // things beyond this update half as often
 export const FAR_R = 15;           // and beyond this, a quarter as often

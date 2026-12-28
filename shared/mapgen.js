@@ -42,20 +42,18 @@ const PROP_MIX = {
 
 function realm(seed) {
   const S = REALM_SIZE, m = blank(S, S), half = S / 2;
+  // The jittered grid points of a cheap Voronoi diagram, and the one region each of its polygons belongs to: the closest.
+  const G = Math.ceil(S / CELL) + 4, gx = new Float64Array(G * G), gy = new Float64Array(G * G), gt = new Uint8Array(G * G);
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+    const ci = i - 2, cj = j - 2, k = j * G + i, px = gx[k] = (ci + 0.15 + 0.7 * hash2(ci, cj, seed + 1)) * CELL, py = gy[k] = (cj + 0.15 + 0.7 * hash2(ci, cj, seed + 2)) * CELL;
+    let near = 1e9;   // region 0 is the shore, drawn separately
+    for (let b = 1; b < BIOMES.length; b++) { const [ax, ay] = BIOMES[b].at, d = (px / S - ax) * (px / S - ax) + (py / S - ay) * (py / S - ay); if (d < near) { near = d; gt[k] = T[BIOMES[b].tile]; } }
+  }
   const biomeAt = (x, y) => {
-    // Nearest jittered grid point, a cheap Voronoi diagram. Each polygon takes one biome.
     x += (noise2(x / 9, y / 9, seed + 5) - 0.5) * 9; y += (noise2(x / 9, y / 9, seed + 6) - 0.5) * 9;
-    const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
-    let best = 1e9, bx = 0, by = 0;
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-      const px = (cx + i + 0.15 + 0.7 * hash2(cx + i, cy + j, seed + 1)) * CELL;
-      const py = (cy + j + 0.15 + 0.7 * hash2(cx + i, cy + j, seed + 2)) * CELL;
-      const d = (px - x) * (px - x) + (py - y) * (py - y);
-      if (d < best) { best = d; bx = px; by = py; }
-    }
-    // Every polygon belongs to the region it is closest to. Region 0 is the shore, drawn separately.
-    let near = 1e9, tile = 0;
-    for (let k = 1; k < BIOMES.length; k++) { const [ax, ay] = BIOMES[k].at, d = (bx / S - ax) * (bx / S - ax) + (by / S - ay) * (by / S - ay); if (d < near) { near = d; tile = T[BIOMES[k].tile]; } }
+    const c = (Math.floor(y / CELL) + 1) * G + Math.floor(x / CELL) + 1;
+    let best = 1e9, tile = 0;
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { const k = c + j * G + i, dx = gx[k] - x, dy = gy[k] - y, d = dx * dx + dy * dy; if (d < best) { best = d; tile = gt[k]; } }
     return tile;
   };
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {

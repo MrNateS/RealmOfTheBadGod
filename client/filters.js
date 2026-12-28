@@ -141,6 +141,12 @@ export const FILTERS = {
     float m=z.r,h=0.; for(int i=0;i<12;i++){ float a=float(i)*.5236; h=max(h,step(.75,mask(v+vec2(cos(a),sin(a))*${f(w)}*(i%2==0?1.:.55)*S/R).r)); } c=mix(c,${rgb(halo)},h*(1.-step(.3,m))*${f(1 - s)}); vec3 x=${own ? 'c' : 'raw(v)'}; float l=.45+.75*lum(x); if(m>.75) c=${enemy ? `${rgb(enemy)}*mix(1.,l,.6)*${f(bri)}` : `x*${f(bri)}`}; else if(m>.3) c=${ours ? `${rgb(ours)}*mix(1.,l,.6)` : 'x'};`,
 };
 
+// With only the lighting on, each sprite writes what it is into the picture's own alpha, so the scene is not drawn a
+// second time to find out. Solid pixels use the top few values, see-through ones keep it in the last two bits. Ground is 0.
+const CODE = 'a=a>.95?(kind<.5?1.:kind<1.5?.992157:kind<2.5?.976471:kind<3.5?.984314:kind>6.5?.968627:.960784):(floor(min(a,.94)*63.75)*4.+(kind>5.5&&kind<6.5?1.:kind>6.5?2.:kind>.5&&kind<1.5?3.:0.))/255.;';
+const DECODE = `vec4 mask(vec2 u){ int b=int(texelFetch(tRaw,ivec2(u*R),0).a*255.+.5),m=b&3;
+  if(b>243) return b>254?vec4(0.,0.,1.,0.):b>252?vec4(0.,1.,0.,0.):b>250?vec4(.5,0.,0.,0.):b>248?vec4(1.,0.,0.,0.):b>246?vec4(.15,0.,0.,0.):vec4(0.);
+  return m==1?vec4(0.,0.,0.,1.):m==2?vec4(.15,0.,0.,0.):m==3?vec4(0.,1.,0.,0.):vec4(0.); }`;
 const quad = new THREE.PlaneGeometry(2, 2);
 const target = (w, h, extra) => { const t = new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { depthBuffer: false, ...extra }); t.texture.generateMipmaps = false; return t; };
 
@@ -156,7 +162,7 @@ export class Filters {
     this.copy = this.shader('', '');
     this.blank = new THREE.MeshBasicMaterial({ color: 0x000000 });
   }
-  shader(head, body, more = {}) { return new THREE.ShaderMaterial({ uniforms: { ...this.u, ...more }, vertexShader: VERT, fragmentShader: `${HEAD}${head} void main(){ vec2 q=v*R/S; vec3 c=src(v); ${body} gl_FragColor=vec4(K<1.?mix(raw(v),clamp(c,0.,1.),K):clamp(c,0.,1.),1.); }`, depthTest: false, depthWrite: false }); }
+  shader(head, body, more = {}, coded = false) { return new THREE.ShaderMaterial({ uniforms: { ...this.u, ...more }, vertexShader: VERT, fragmentShader: `${coded ? HEAD.replace(/vec4 mask\(.*/, DECODE) : HEAD}${head} void main(){ vec2 q=v*R/S; vec3 c=src(v); ${body} gl_FragColor=vec4(K<1.?mix(raw(v),clamp(c,0.,1.),K):clamp(c,0.,1.),1.); }`, depthTest: false, depthWrite: false }); }
 
   /** The shaders of a look, kept once built so that switching back costs nothing. */
   build(look) {
@@ -165,7 +171,10 @@ export class Filters {
     return chain;
   }
   /** Get looks ready ahead of time, so walking into a place that has one does not stutter. */
-  warm(looks) { for (const l of looks) if (!this.built.has(l)) for (const s of this.build(l)) { this.mesh.material = s.mat; this.view.gl.compile(this.scene, this.cam); } }
+  warm(looks) {
+    const todo = looks.filter((l) => !this.built.has(l)).flatMap((l) => this.build(l)); clearTimeout(this.warming);
+    const next = () => { const s = todo.shift(); if (!s) return; this.mesh.material = s.mat; this.view.gl.compile(this.scene, this.cam); this.warming = setTimeout(next, 120); }; next();   // one at a time, between frames
+  }
   /** Switch to a look from looks.js, or null for the plain picture. */
   set(look) {
     this.look = look; this.amount = 1; this.chain = look ? this.build(look) : [];
@@ -175,15 +184,20 @@ export class Filters {
   get casts() { return !!this.look?.filters.some(([n]) => n === 'sun'); }
   /** The extra pictures are only kept while a look or the lighting needs them. */
   get on() { return !!(this.look || this.view.lights?.style); }
-  refresh() { if (!this.on) this.free(); else if (!this.a) this.make(); }
+  refresh() { if (this.on) this.make(); else this.free(); }
   make() {
     const v = this.view, w = Math.round(v.w * v.ratio), h = Math.round(v.h * v.ratio), q = [Math.ceil(w / 4), Math.ceil(h / 4)];
-    this.raw = target(w, h, { depthBuffer: true, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
-    this.marks = target(w, h, { depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    this.lit = target(w, h); this.lamp = target(w / 2, h / 2, { type: THREE.HalfFloatType }); this.shade = target(w / 2, h / 2); this.spare = target(w / 2, h / 2); this.a = target(w, h); this.b = target(w, h); this.s1 = target(...q); this.s2 = target(...q); this.g1 = target(...q); this.g2 = target(...q);
+    // Only what the current look and lighting really use, since each of these is as large as the screen.
+    const c = this.chain, light = v.lights?.style, soft = c.some((s) => s.soft), glow = c.some((s) => s.glow), half = [w / 2, h / 2];
+    const want = { raw: [w, h, { depthBuffer: true }], marks: c.length && [w, h, { depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }], lit: light && c.length && [w, h], lamp: light && [...q, { type: THREE.HalfFloatType }], shade: light && half, spare: light && half,
+      a: c.length > 1 && [w, h], b: c.length > 2 && [w, h], s1: soft && q, s2: (soft || glow) && q, g1: glow && q, g2: glow && q };
+    for (const [k, x] of Object.entries(want)) {
+      if (!x) { this.drop(k); continue; } if (this[k]) continue;
+      this[k] = target(...x); if (k === 'raw') this.raw.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+    }
     this.u.R.value.set(w, h); this.u.S.value = h / 900;
-    this.u.tRaw.value = this.raw.texture; this.u.tDepth.value = this.raw.depthTexture; this.u.tMask.value = this.marks.texture; this.u.tSoft.value = this.s1.texture; this.u.tGlow.value = this.g1.texture;
-    this.marker ??= this.makeMarker(v.sprites.material);
+    this.u.tRaw.value = this.raw.texture; this.u.tDepth.value = this.raw.depthTexture; this.u.tMask.value = this.marks?.texture ?? null; this.u.tSoft.value = this.s1?.texture ?? null; this.u.tGlow.value = this.g1?.texture ?? null;
+    this.marker ??= this.makeMarker(v.sprites.material); this.coder ??= this.makeCoder(v.sprites.material);
     this.wallMark ??= new THREE.ShaderMaterial({ uniforms: v.uniforms, vertexShader: v.walls.material.vertexShader, fragmentShader: 'void main(){ gl_FragColor=vec4(0.,0.,1.,0.); }', blending: THREE.NoBlending });
   }
   /** The sprite shader again, writing what each thing is instead of its color. */
@@ -193,7 +207,14 @@ export class Filters {
       fragmentShader: m.fragmentShader.replace('void main(){', 'varying float kind; void main(){ if(kind>3.5&&kind<4.5) discard;')
         .replace(/gl_FragColor=.*?;/, 'gl_FragColor=kind<.5?vec4(0.,0.,1.,0.):kind<1.5?vec4(0.,1.,0.,0.):kind<2.5?vec4(1.,0.,0.,0.):kind<3.5?vec4(.5,0.,0.,0.):kind>6.5?vec4(.15,0.,0.,0.):kind<5.5?vec4(0.):vec4(0.,0.,0.,1.);') });
   }
-  free() { for (const k of ['raw', 'marks', 'lit', 'lamp', 'shade', 'spare', 'a', 'b', 's1', 's2', 'g1', 'g2']) { this[k]?.depthTexture?.dispose(); this[k]?.dispose(); this[k] = null; } }
+  /** The sprite shader once more, with what each thing is tucked into the alpha of its color. */
+  makeCoder(m) {
+    return new THREE.ShaderMaterial({ uniforms: m.uniforms, side: m.side, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.ZeroFactor,
+      vertexShader: m.vertexShader.replace('void main(){', 'attribute float iKind; varying float kind; void main(){ kind=iKind;'),
+      fragmentShader: m.fragmentShader.replace('void main(){', 'varying float kind; void main(){').replace(/gl_FragColor=/, `${CODE} gl_FragColor=`) });
+  }
+  drop(k) { this[k]?.depthTexture?.dispose(); this[k]?.dispose(); this[k] = null; }
+  free() { for (const k of ['raw', 'marks', 'lit', 'lamp', 'shade', 'spare', 'a', 'b', 's1', 's2', 'g1', 'g2']) this.drop(k); }
   resize() { if (this.on) { this.free(); this.make(); } }
 
   pass(mat, from, to) { this.u.tSrc.value = from; this.mesh.material = mat; this.view.gl.setRenderTarget(to); this.view.gl.render(this.scene, this.cam); }
@@ -203,12 +224,14 @@ export class Filters {
   }
   render() {
     const v = this.view, gl = v.gl, cam = v.camera;
-    gl.setRenderTarget(this.raw); gl.render(v.scene, cam);
-    // Same scene again, very cheaply, to learn what each pixel shows.
-    const sm = v.sprites.material, wm = v.walls.material, bg = gl.getClearColor(this.bg ??= new THREE.Color());
-    v.sprites.material = this.marker; v.walls.material = this.wallMark; v.ground.visible = false; gl.setClearColor(0x000000, 0);
-    gl.setRenderTarget(this.marks); gl.render(v.scene, cam);
-    v.sprites.material = sm; v.walls.material = wm; v.ground.visible = true; gl.setClearColor(bg, 1);
+    const sm = v.sprites.material, wm = v.walls.material; if (!this.look) v.sprites.material = this.coder;
+    gl.setRenderTarget(this.raw); gl.render(v.scene, cam); v.sprites.material = sm;
+    if (this.look) {   // the same scene again, very cheaply, to learn what each pixel shows
+      const bg = gl.getClearColor(this.bg ??= new THREE.Color());
+      v.sprites.material = this.marker; v.walls.material = this.wallMark; v.ground.visible = false; gl.setClearColor(0x000000, 0);
+      gl.setRenderTarget(this.marks); gl.render(v.scene, cam);
+      v.sprites.material = sm; v.walls.material = wm; v.ground.visible = true; gl.setClearColor(bg, 1);
+    }
     this.u.VP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.u.IVP.value.copy(this.u.VP.value).invert();
     if (this.chain.some((s) => s.glow)) { this.pass(this.lamps, this.raw.texture, this.g2); this.soften(this.g2.texture, this.g1, this.s2, 9); }
     let from = this.raw.texture; const light = v.lights?.style;

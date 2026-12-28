@@ -6,8 +6,9 @@ services:
     plan: free
     region: oregon
     branch: first-playable
-    buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
-    startCommand: npm start
+    # The build packs everything the server needs into dist/, so the rest need not be stored or loaded at each wake-up.
+    buildCommand: npm ci --include=dev && npm run build && rm -rf node_modules .git
+    startCommand: node --single-threaded-gc --v8-pool-size=1 dist/index.js
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
@@ -31,8 +32,8 @@ services:
     plan: free
     region: oregon
     branch: first-playable
-    buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
-    startCommand: node server/moved.js   # only forwards to the new address
+    buildCommand: npm ci --include=dev && npm run build && rm -rf node_modules .git client/public dist/public
+    startCommand: node dist/moved.js   # only forwards to the new address
     healthCheckPath: /health
     envVars:
       - key: MOVED_TO
