@@ -3,6 +3,7 @@ import { ClientWorld } from './world.js';
 import { UI, $ } from './ui.js';
 import { KIND, DEVICE, DASH, FX, FX_NAMES, VFX, VIEW_R } from '../shared/constants.js';
 import * as sfx from './sound.js';
+import * as radio from './radio.js';
 import { PORTAL_KEYS } from '../shared/enemies.js';
 import { CLASS_KEYS } from '../shared/stats.js';
 
@@ -58,7 +59,7 @@ function onEvent(kind, n, at) {
 
 // ---------------------------------------------------------------- controls ---
 const keys = new Set(); const mouse = { x: innerWidth / 2, y: 0, down: false, skill: false }; let auto = false;
-const typing = () => document.activeElement?.tagName === 'INPUT';
+const typing = () => document.activeElement?.matches('input:not([type=range])');
 addEventListener('keydown', (e) => {
   if (e.target.id === 'say') { if (e.key === 'Enter') { const v = e.target.value.trim(); if (v) send({ t: 'chat', text: v, all: ui.everyone || undefined }); e.target.value = ''; e.target.blur(); } else if (e.key === 'Escape') e.target.blur(); else if (e.key === 'Tab') { e.preventDefault(); ui.setChannel(!ui.everyone); } return; }
   if (typing() || !world || e.ctrlKey || e.metaKey) return;
@@ -71,6 +72,9 @@ addEventListener('keydown', (e) => {
     case 'KeyM': ui.toggleMap(); break;
     case 'KeyI': auto = !auto; ui.log({ kind: 'info', text: auto ? 'Always shooting. Press I to stop.' : 'Hold the mouse button to shoot.' }); break;
     case 'KeyN': ui.log({ kind: 'info', text: sfx.toggle() ? 'Sound on.' : 'Sound off. Press N to turn it on.' }); break;
+    case 'Comma': radio.step(-1); break;
+    case 'Period': radio.step(1); break;
+    case 'KeyP': radio.toggle(); break;
     case 'KeyZ': view.yaw = 0; break;
     case 'Space': dash(); break;
     case 'KeyR': if (portal) send({ t: 'enter', id: portal.id }); break;
@@ -81,6 +85,10 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => { keys.clear(); mouse.down = mouse.skill = false; });
 const canvas = $('#view');
+$('#radioPrev').onclick = () => radio.step(-1); $('#radioNext').onclick = () => radio.step(1); $('#radioOn').onclick = () => radio.toggle();
+$('#radioVol').oninput = (e) => radio.setVolume(+e.target.value); $('#radioVol').onchange = (e) => e.target.blur();
+for (const b of document.querySelectorAll('#radio button')) b.addEventListener('click', () => b.blur());   // so Space dashes instead of pressing it again
+radio.onChange(() => { const r = radio.now(); $('#radioOn b').textContent = r.station; $('#radioOn small').textContent = r.on ? r.song ?? 'Tuning in' : 'Radio off'; $('#radioVol').value = r.volume; });
 addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
 canvas.addEventListener('pointerdown', (e) => { document.activeElement?.blur?.(); if (e.button === 0) mouse.down = true; else if (e.button === 2) { mouse.skill = true; skill(); } });
 addEventListener('pointerup', (e) => { if (e.button === 0) mouse.down = false; else if (e.button === 2) mouse.skill = false; });
