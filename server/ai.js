@@ -4,8 +4,9 @@
 import { Player, newCharacter } from './player.js';
 import { ITEMS, HP_POT, MP_POT, SHORT_KINDS, byKind, canEquip } from '../shared/items.js';
 import { CLASSES, CLASS_KEYS, attackRate, moveSpeed } from '../shared/stats.js';
-import { KIND, FX, DASH, VAULT_SIZE, MAX_POTS } from '../shared/constants.js';
-import { DUNGEONS } from '../shared/enemies.js';
+import { KIND, FX, DASH, MAX_POTS } from '../shared/constants.js';
+import { BIOMES, DUNGEONS, ROADS } from '../shared/enemies.js';
+import { blank } from './store.js';
 import { TILES, canStand, slide, tileAt } from '../shared/tiles.js';
 import { packAngle } from '../shared/protocol.js';
 import { clamp, dist2 } from '../shared/util.js';
@@ -19,23 +20,30 @@ const PEOPLE = [
   { name: 'Tansy', cls: 'witch', role: 'social', voice: 'cheery', skill: 0.4, nerve: 0.3, chatty: 1, level: 6, bio: 'I mostly come for the company.' },
   { name: 'Grud', cls: 'warrior', role: 'champion', voice: 'gruff', skill: 0.7, nerve: 0.95, chatty: 0.3, level: 20, bio: 'I hit things.' },
   { name: 'Pip', cls: 'wizard', role: 'hunter', voice: 'nervous', skill: 0.3, nerve: 0.2, chatty: 0.6, level: 2, bio: 'I am new. Please do not leave me with the crabs.' },
-  { name: 'Osric', cls: 'duelist', role: 'social', voice: 'dramatic', skill: 0.6, nerve: 0.5, chatty: 1, level: 11, bio: 'Songs will be sung. I am writing them.' },
+  { name: 'Osric', cls: 'bard', role: 'social', voice: 'dramatic', skill: 0.6, nerve: 0.5, chatty: 1, level: 11, bio: 'Songs will be sung. I am writing them.' },
   { name: 'Wren', cls: 'tinker', role: 'loner', voice: 'dry', skill: 0.9, nerve: 0.6, chatty: 0.15, level: 17, bio: 'I work alone. The sentry does not count.' },
   { name: 'Dax', cls: 'warrior', role: 'delver', voice: 'casual', skill: 0.6, nerve: 0.8, chatty: 0.5, level: 9, bio: 'dungeons are the whole point imo' },
-  { name: 'Sable', cls: 'witch', role: 'hunter', voice: 'dry', skill: 0.7, nerve: 0.6, chatty: 0.35, level: 15, bio: 'I collect rare things and grudges.' },
-  { name: 'Bramble', cls: 'priest', role: 'social', voice: 'gruff', skill: 0.5, nerve: 0.4, chatty: 0.8, level: 20, bio: 'Retired. Do not ask from what.' },
+  { name: 'Sable', cls: 'rogue', role: 'hunter', voice: 'dry', skill: 0.7, nerve: 0.6, chatty: 0.35, level: 15, bio: 'I collect rare things and grudges.' },
+  { name: 'Bramble', cls: 'paladin', role: 'social', voice: 'gruff', skill: 0.5, nerve: 0.4, chatty: 0.8, level: 20, bio: 'Retired. Do not ask from what.' },
   { name: 'Juno', cls: 'tinker', role: 'helper', voice: 'cheery', skill: 0.6, nerve: 0.6, chatty: 0.8, level: 7, bio: 'I like it when everybody gets home!' },
-  { name: 'Corvin', cls: 'wizard', role: 'loner', voice: 'formal', skill: 0.8, nerve: 0.5, chatty: 0.15, level: 20, bio: 'I prefer the far north, where it is quiet and lethal.' },
-  { name: 'Mox', cls: 'duelist', role: 'champion', voice: 'casual', skill: 0.5, nerve: 1, chatty: 0.6, level: 5, bio: 'never ran from a fight. died in most of them' },
-  { name: 'Ives', cls: 'wizard', role: 'social', voice: 'dry', skill: 0.6, nerve: 0.5, chatty: 0.9, level: 18, bio: 'I give advice. Nobody takes it, which is safer for them.' },
-  { name: 'Fenna', cls: 'duelist', role: 'delver', voice: 'dramatic', skill: 0.8, nerve: 0.7, chatty: 0.5, level: 20, bio: 'Every door is a dare!' },
+  { name: 'Corvin', cls: 'stormcaller', role: 'loner', voice: 'formal', skill: 0.8, nerve: 0.5, chatty: 0.15, level: 20, bio: 'I prefer the far north, where it is quiet and lethal.' },
+  { name: 'Mox', cls: 'ninja', role: 'champion', voice: 'casual', skill: 0.5, nerve: 1, chatty: 0.6, level: 5, bio: 'never ran from a fight. died in most of them' },
+  { name: 'Ives', cls: 'necromancer', role: 'social', voice: 'dry', skill: 0.6, nerve: 0.5, chatty: 0.9, level: 18, bio: 'I give advice. Nobody takes it, which is safer for them.' },
+  { name: 'Fenna', cls: 'ronin', role: 'delver', voice: 'dramatic', skill: 0.8, nerve: 0.7, chatty: 0.5, level: 20, bio: 'Every door is a dare!' },
   { name: 'Tolly', cls: 'priest', role: 'helper', voice: 'nervous', skill: 0.4, nerve: 0.4, chatty: 0.6, level: 3, bio: 'I heal when i panic. it works out' },
-  { name: 'Brix', cls: 'warrior', role: 'hunter', voice: 'cheery', skill: 0.6, nerve: 0.7, chatty: 0.5, level: 12, bio: 'Big sword, bigger lunch.' },
+  { name: 'Brix', cls: 'knight', role: 'hunter', voice: 'cheery', skill: 0.6, nerve: 0.7, chatty: 0.5, level: 12, bio: 'Big sword, bigger lunch.' },
   { name: 'Lumen', cls: 'tinker', role: 'social', voice: 'formal', skill: 0.5, nerve: 0.5, chatty: 0.8, level: 13, bio: 'I maintain the torches. Nobody asked me to.' },
-  { name: 'Hob', cls: 'witch', role: 'loner', voice: 'gruff', skill: 0.6, nerve: 0.8, chatty: 0.1, level: 8, bio: 'Leave me to it.' },
+  { name: 'Hob', cls: 'trapper', role: 'loner', voice: 'gruff', skill: 0.6, nerve: 0.8, chatty: 0.1, level: 8, bio: 'Leave me to it.' },
 ];
 const tierOf = (it) => (it ? (it.tier === undefined ? 5.5 : SHORT_KINDS.includes(it.kind) ? it.tier * 2 : it.tier) : -1);
-const homeOf = (level) => (level < 4 ? 0 : level < 8 ? 1 : level < 13 ? 2 : level < 20 ? 3 : 0);
+/** Regions that suit a level, hardest first; each player has their own favorite among them. */
+const homeOf = (level, taste) => { const fit = BIOMES.map((b, i) => [b, i]).filter(([b]) => !b.hard && b.lvl <= level && b.lvl > (level >= 20 ? 17 : level - 6)); return fit.length ? fit[taste % fit.length][1] : 0; };
+/** The next beacon on the way from one region to another, along the roads. */
+function nextStop(from, to) {
+  const prev = new Map([[to, -1]]), todo = [to];
+  while (todo.length) { const k = todo.shift(); if (k === from) return prev.get(k); for (const [a, b] of ROADS) { const o = a === k ? b : b === k ? a : -1; if (o >= 0 && !prev.has(o)) { prev.set(o, k); todo.push(o); } } }
+  return -1;
+}
 
 class Mind {
   constructor(crowd, persona) { Object.assign(this, { crowd, game: crowd.game, persona, p: null, char: null, backAt: 0, sayAt: 0, side: 1, sideAt: 0, stuck: 0, path: [], heard: null, leader: null, leaderUntil: 0 }); }
@@ -46,7 +54,7 @@ class Mind {
   }
   arrive(level) {
     this.char ??= this.fresh(level ?? this.persona.level);
-    const p = this.p = new Player(this.game, null, { id: `ai:${this.persona.name}`, name: this.persona.name, fame: 0, vault: Array(VAULT_SIZE).fill(null) }, this.char);
+    const p = this.p = new Player(this.game, null, blank(`ai:${this.persona.name}`, this.persona.name), this.char);
     p.ai = this; this.nextAt = this.game.now + Math.random() * THINK; this.restUntil = this.game.now + 4000 + Math.random() * 30000; this.lastLevel = p.level; this.path = []; this.plan = null;
     this.game.toHearth(p);
   }
@@ -92,7 +100,7 @@ class Mind {
     else if (leader && dist2(leader.x, leader.y, p.x, p.y) > 25) { goal = leader; keep = 2.5; }
     else if (foe && (foe[0] < 11 || foe[1].def.role)) {
       // Fight at the edge of your own range, circling.
-      const [d, e] = foe, want = Math.max(1.2, range * (cls.weapon === 'sword' || cls.weapon === 'rapier' ? 0.6 : 0.78));
+      const [d, e] = foe, want = Math.max(1.2, range * (['sword', 'rapier', 'katana'].includes(cls.weapon) ? 0.6 : 0.78));
       if (now > this.sideAt) { this.side = Math.random() < 0.5 ? 1 : -1; this.sideAt = now + 1200 + Math.random() * 2500; }
       const ux = (e.x - p.x) / (d || 1), uy = (e.y - p.y) / (d || 1), pull = clamp(d - want, -1.5, 1.5);
       goal = { x: p.x + ux * pull * 2 - uy * this.side * 1.4, y: p.y + uy * pull * 2 + ux * this.side * 1.4 }; keep = 0.1;
@@ -154,17 +162,17 @@ class Mind {
     if (this.path.length) { const [x, y] = this.path[0]; if (dist2(x, y, p.x, p.y) < 2.2) this.path.shift(); else return { x, y }; if (this.path.length) return { x: this.path[0][0], y: this.path[0][1] }; }
     if (w.kind === 'realm') {
       const portal = [...w.portals.values()].find((o) => DUNGEONS[o.key] && dist2(o.x, o.y, p.x, p.y) < 250);
-      if (portal && ['delver', 'champion'].includes(this.persona.role) && p.level + 5 >= ENTRY[portal.key]) {
+      if (portal && ['delver', 'champion'].includes(this.persona.role) && p.level + 5 >= DUNGEONS[portal.key].lvl) {
         if (dist2(portal.x, portal.y, p.x, p.y) < 3) { this.shout('portal', { d: portal.name }, 1); p.portalAt = 0; this.game.enterPortal(p, portal.id); return null; }
         return portal;
       }
-      const m = w.map, k = p.level >= 20 ? 4 + (this.persona.name.length % 2) : homeOf(p.level), home = m.beacons[k], away = Math.sqrt(dist2(home.x, home.y, p.x, p.y));
+      const m = w.map, k = homeOf(p.level, this.persona.name.charCodeAt(1)), home = m.beacons[k], away = Math.sqrt(dist2(home.x, home.y, p.x, p.y));
       if (away > 75) {
         if (w.beaconOn[k] && now >= p.tpAt) { p.travel(k); return null; }
         // Follow the road network one beacon at a time.
         let from = 0, bd = 1e9; m.beacons.forEach((b, i) => { const d = dist2(b.x, b.y, p.x, p.y); if (d < bd) { bd = d; from = i; } });
-        const next = from === k ? null : from < 3 && k > from ? from + 1 : from > 3 && k > 3 ? k : k > from ? k : from > 3 ? 3 : from - 1;
-        const road = next === null ? null : m.roads.find((r) => (r.a === from && r.b === next) || (r.a === next && r.b === from));
+        const next = from === k ? -1 : nextStop(from, k);
+        const road = next < 0 ? null : m.roads.find((r) => (r.a === from && r.b === next) || (r.a === next && r.b === from));
         if (road) {
           const pts = road.a === from ? road.points : [...road.points].reverse(); let i0 = 0, b0 = 1e9;
           pts.forEach(([x, y], i) => { const d = dist2(x, y, p.x, p.y); if (d < b0) { b0 = d; i0 = i; } });
@@ -189,9 +197,10 @@ class Mind {
   useSkill(now, p, w, foe, hurt, shots) {
     if (now < (this.skillAt ?? 0) || p.fx & FX.QUIET) return false;
     const it = ITEMS[p.equip[1]]; if (!it || p.mp < it.mp) return false;
-    if (it.heal) { if (!w.playersNear(p.x, p.y, it.radius).some((o) => o.hp < o.max[0] * 0.7)) return false; }
+    if (it.heal && (it.radius || !it.skill)) { if (!w.playersNear(p.x, p.y, it.radius).some((o) => o.hp < o.max[0] * 0.7)) return false; }
     else if (it.guard) { if (shots.length < 2 && hurt > 0.5) return false; }
     else if (!foe || foe[0] > 10 || p.mp < p.max[1] * 0.45) return false;
+    if ((it.kind === 'sheath' || it.kind === 'prism') && (shots.length || w.kind !== 'realm')) return false;
     p.ability(foe?.[1].x ?? p.x, foe?.[1].y ?? p.y); return true;
   }
   findBag(p, w) {
@@ -262,7 +271,6 @@ class Mind {
     p.input(out);
   }
 }
-const ENTRY = { grotto: 3, cellar: 7, foundry: 15, glimmer: 20, ossuary: 20, orchard: 20 };
 
 export class Crowd {
   constructor(game, count) { this.game = game; this.minds = PEOPLE.slice(0, count).map((x) => new Mind(this, x)); this.queue = []; this.banterAt = 0; this.on = false; }

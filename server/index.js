@@ -59,7 +59,7 @@ const http = createServer(async (req, res) => {
   res.end(kind ? f[kind] : gunzipSync(f.gz));
 });
 
-const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 8192, perMessageDeflate: false });
+const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 24576, perMessageDeflate: false });
 wss.on('connection', (ws, req) => {
   if (wss.clients.size > MAX_CLIENTS) return ws.close(1013, 'The game is full');
   req.socket.setNoDelay(true);

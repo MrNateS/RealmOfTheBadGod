@@ -1,11 +1,14 @@
 import { generate } from '../shared/mapgen.js';
 import { T, isSolid, flightTime } from '../shared/tiles.js';
 import { E, BIOMES, BIOME_ENEMIES, DUNGEONS, PORTAL_KEYS, shotAngle } from '../shared/enemies.js';
-import { SENTRY_SHOT, SHORT_KINDS, HP_POT, MP_POT, STAT_POTS, UT, GEAR_KINDS, byKind } from '../shared/items.js';
+import { SHORT_KINDS, HP_POT, MP_POT, STAT_POTS, UT, GEAR_KINDS, byKind } from '../shared/items.js';
 import { KIND, DEVICE, FX, VFX, BAG, SIM_MS, VIEW_R, NEAR_R, FAR_R, SHARE_R, CLOSE_MS, POS } from '../shared/constants.js';
 import { CLASSES, damageTaken } from '../shared/stats.js';
-import { q, packAngle, unpackAngle, Writer, writeEnter, SEC, SENTRY_VOLLEY } from '../shared/protocol.js';
+import { q, packAngle, unpackAngle, Writer, writeEnter, SEC } from '../shared/protocol.js';
 import { clamp, dist2 } from '../shared/util.js';
+import { seasonAt } from '../shared/progress.js';
+import { volley } from './skills.js';
+import { cleared, defeated } from './progress.js';
 
 const CELL = 8;
 const ACTIVE_R = VIEW_R + 4;                       // enemies further than this from everyone sleep
@@ -106,9 +109,9 @@ export class World {
       this.addEnt(b); this.bags.set(b.id, b);
     }
   }
-  /** A sentry or cloud. One of each per player; a new one replaces the old. */
-  spawnDevice(type, p, x, y, ms, data) {
-    for (const d of this.devices) if (d.p.account.id === p.account.id && d.type === type) this.removeEnt(d);
+  /** Something a player leaves on the ground. `most` of each kind per player; a new one replaces the oldest. */
+  spawnDevice(type, p, x, y, ms, data, most = 1) {
+    const mine = [...this.devices].filter((d) => d.p.account.id === p.account.id && d.type === type); while (mine.length >= most) this.removeEnt(mine.shift());
     const d = { kind: KIND.DEVICE, type, x: snap(x), y: snap(y), p, until: this.game.now + ms, next: this.game.now + 300, ...data };
     this.addEnt(d); this.devices.add(d);
   }
@@ -116,6 +119,14 @@ export class World {
     for (const d of this.devices) {
       if (now > d.until || d.p.gone || d.p.world !== this) { this.removeEnt(d); continue; }
       if (now < d.next) continue;
+      if (d.type === DEVICE.DECOY) continue;
+      if (d.type === DEVICE.TRAP) {
+        const foes = this.near(d.x, d.y, d.radius + 2).filter((e) => e.kind === KIND.ENEMY && !(e.fx & FX.INVULN)), near = (r) => foes.filter((e) => dist2(e.x, e.y, d.x, d.y) < (r + e.def.size * 0.4) ** 2);
+        if (!near(0.9).length) { d.next = now + 100; continue; }
+        this.removeEnt(d); this.vfx(VFX.TRAP, d.x, d.y, d.radius);
+        for (const e of near(d.radius)) { this.foeFx(e, FX.SLOWED, d.fxMs); this.hurtEnemy(e, d.p, d.dmg); }
+        continue;
+      }
       if (d.type === DEVICE.CLOUD) {
         d.next = now + 500;
         for (const e of [...this.near(d.x, d.y, d.radius + 2)]) {
@@ -128,10 +139,18 @@ export class World {
       for (const e of this.near(d.x, d.y, d.range)) if (e.kind === KIND.ENEMY && !(e.fx & FX.INVULN)) { const q2 = dist2(e.x, e.y, d.x, d.y); if (q2 < best) { best = q2; foe = e; } }
       if (!foe) { d.next = now + 150; continue; }
       d.next = now + d.every;
-      const pa = packAngle(Math.atan2(foe.y - d.y, foe.x - d.x));
-      this.addPlayerShots(d.p, { ...SENTRY_SHOT, min: d.min, max: d.max }, d.x, d.y, unpackAngle(pa), now, d.mult);
-      this.newVolleys.push({ a: { id: SENTRY_VOLLEY }, x: d.x, y: d.y, pa, t: now });
+      volley(this, d.p, 'sentry', d.x, d.y, Math.atan2(foe.y - d.y, foe.x - d.x), now, { min: d.min, max: d.max, mult: d.mult });
     }
+  }
+  /** Put a status on an enemy. Bosses cannot be held still, and shake off a stun quickly. */
+  foeFx(e, bit, ms) {
+    const now = this.game.now; if (e.gone) return;
+    if (bit === FX.SLOWED) { e.slowUntil = Math.max(e.slowUntil ?? 0, now + ms); return; }
+    if (e.def.role) {
+      if (bit === FX.PARALYZED || bit === FX.STASIS) return;
+      if (bit === FX.STUNNED) { if (now < (e.stunAt ?? 0)) return; ms *= 0.4; e.stunAt = now + ms + 6000; }
+    }
+    (e.fxs ??= new Map()).set(bit, Math.max(e.fxs.get(bit) ?? 0, now + ms));
   }
   vfx(type, x, y, r = 1) { this.newVfx.push({ type, x, y, r }); }
 
@@ -150,12 +169,19 @@ export class World {
     } else if (DUNGEONS[this.kind]) {
       const d = DUNGEONS[this.kind];
       for (const room of m.rooms) {
-        if (room.boss) { this.spawnEnemy(d.boss, room.x + 0.5, room.y + 0.5); continue; }
+        if (room.boss) {
+          const all = [d.boss].flat(); this.bosses = all.length;
+          all.forEach((key, i) => { const a = i / all.length * Math.PI * 2, r = all.length > 1 ? 5 : 0; this.spawnEnemy(key, room.x + 0.5 + Math.cos(a) * r, room.y + 0.5 + Math.sin(a) * r); });
+          continue;
+        }
         if (room.start) continue;
         this.fillRoom(room, d.mobs, d.per[0] + Math.floor(Math.random() * (d.per[1] - d.per[0] + 1)));
       }
+      for (const n of m.nooks ?? []) if (Math.random() < 0.6) this.fillRoom(n, d.mobs, 1);
+      (d.wards ?? []).forEach((key, i) => this.spawnEnemy(key, m.wards[i].x, m.wards[i].y));
     } else if (this.kind === 'castle') {
       for (const room of m.rooms) this.fillRoom(room, room.mobs, 5);
+      this.bosses = 1;
       for (const w of m.wards) this.spawnEnemy('stoneWard', w.x, w.y);
       this.spawnEnemy('radDeity', m.boss.x, m.boss.y);
     }
@@ -226,13 +252,16 @@ export class World {
   stepEnemy(e, now) {
     if (e.gone) return;
     const act = e.act, dt = SIM_MS / 1000;
+    if (e.fxs) { let on = 0; for (const [bit, until] of e.fxs) if (now < until) on |= bit; else e.fxs.delete(bit); e.status = on; if (!e.fxs.size) e.fxs = null; }
+    if (e.status & FX.STASIS) { e.fx = FX.STASIS | FX.INVULN; return; }
     let target = null, best = (act.sight * act.sight);
     for (const p of this.players.values()) {
       const d = dist2(p.x, p.y, e.x, e.y);
-      if (d < best && now > p.safeUntil) { best = d; target = p; }
+      if (d < best && now > p.safeUntil && !(p.fx & FX.INVISIBLE)) { best = d; target = p; }
     }
+    for (const o of this.devices) if (o.type === DEVICE.DECOY) { const d = dist2(o.x, o.y, e.x, e.y); if (d < best * 1.8 && d < act.sight * act.sight) { best = d; target = o; } }
     const warded = e.def.warded && this.wards > 0;
-    let fx = e.fx & ~(FX.INVULN | FX.SLOWED); if (now < e.slowUntil) fx |= FX.SLOWED; if (warded || now < e.invulnUntil) fx |= FX.INVULN;
+    let fx = e.status ?? 0; if (now < e.slowUntil) fx |= FX.SLOWED; if (warded || now < e.invulnUntil) fx |= FX.INVULN;
     e.fx = fx;
     if (target && e.toSay) { this.say(e, e.toSay); e.toSay = null; }
 
@@ -249,7 +278,7 @@ export class World {
 
     // Movement
     let vx = 0, vy = 0, sp = act.speed * (now < e.slowUntil ? (e.def.role ? 0.75 : 0.5) : 1);
-    if (act.ai !== 'still' && sp) {
+    if (act.ai !== 'still' && sp && !(fx & FX.PARALYZED)) {
       if (target && act.ai !== 'wander') {
         const dx = target.x - e.x, dy = target.y - e.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
         const ux = dx / d, uy = dy / d;
@@ -279,7 +308,7 @@ export class World {
       if (mx === e.x && my === e.y) e.turnAt = 0;
       e.x = mx; e.y = my; this.place(e);
     }
-    if (!target) return;
+    if (!target || fx & FX.STUNNED) return;
 
     // Attacks
     act.attacks.forEach((h, i) => {
@@ -351,7 +380,7 @@ export class World {
     for (let i = 0; i < shot.n; i++) {
       const g = shotAngle(shot, ang, i), c = Math.cos(g), s = Math.sin(g);
       this.pshots.push({ p, x, y, c, s, t, speed: shot.speed, life: flightTime(this.map, x, y, c, s, shot.speed, shot.life), last: t, r: shot.size * 0.35,
-        wave: shot.wave ? shot.wave * (i % 2 ? -1 : 1) : 0, dmg: (shot.min + Math.random() * (shot.max - shot.min)) * mult + extra, pierce: shot.pierce ? new Set() : null });
+        wave: shot.wave ? shot.wave * (i % 2 ? -1 : 1) : 0, dmg: (shot.min + Math.random() * (shot.max - shot.min)) * mult + extra, pierce: shot.once ?? (shot.pierce ? new Set() : null), fx: shot.fx, fxMs: shot.fxMs });
     }
   }
   stepShots(now) {
@@ -367,7 +396,7 @@ export class World {
         if (e.kind !== KIND.ENEMY || s.pierce?.has(e.id)) continue;
         const f = clamp(((e.x - x0) * dx + (e.y - y0) * dy) / L, 0, 1), r = e.def.size * 0.45 + s.r;
         if (f < hitF && dist2(x0 + dx * f, y0 + dy * f, e.x, e.y) < r * r) {
-          if (s.pierce) { s.pierce.add(e.id); this.hurtEnemy(e, s.p, s.dmg); } else { hit = e; hitF = f; }
+          if (s.pierce) { s.pierce.add(e.id); if (s.fx) this.foeFx(e, s.fx, s.fxMs); this.hurtEnemy(e, s.p, s.dmg); } else { hit = e; hitF = f; }
         }
       }
       if (hit) { this.hurtEnemy(hit, s.p, s.dmg); continue; }
@@ -380,7 +409,7 @@ export class World {
     const amt = Math.round(damageTaken(raw, e.def.def, false, e.fx));
     e.hp -= amt; e.hpByte = Math.max(1, Math.round(e.hp / e.maxHp * 255));
     e.dmg ??= new Map(); e.dmg.set(p.account.id, (e.dmg.get(p.account.id) ?? 0) + amt);
-    if (!p.gone && p.world === this) p.hits.push(e.id, amt);
+    if (!p.gone && p.world === this) { p.hits.push(e.id, amt); if (p.cls === 'druid' && !(p.fx & (FX.BEAST | FX.QUIET))) p.mp = Math.min(p.max[1], p.mp + 2.5); }
     if (e.hp <= 0) this.killEnemy(e);
   }
   killEnemy(e) {
@@ -390,12 +419,14 @@ export class World {
     if (def.biome) this.count[def.biome]--;
     if (e.parent) e.parent.kids--;
     for (const p of this.playersNear(e.x, e.y, SHARE_R)) p.gainXp(def.xp);
-    if (def.loot.length) {
-      const need = def.role ? e.maxHp * Math.min(0.02, 0.15 / e.crowd) : 1;
-      for (const p of this.players.values()) if ((e.dmg?.get(p.account.id) ?? 0) >= need) this.rollLoot(def, p, e.x, e.y);
+    const need = def.role ? e.maxHp * Math.min(0.02, 0.15 / e.crowd) : 1;
+    for (const p of this.players.values()) if ((e.dmg?.get(p.account.id) ?? 0) >= need) {
+      if (def.loot.length) this.rollLoot(def, p, e.x, e.y);
+      defeated(p, e, this); if (def.role === 'boss') (this.helped ??= new Set()).add(p.account.id);
     }
-    if (def.portal && Math.random() < def.portal[1]) this.openDungeon(def.portal[0], e.x, e.y);
-    if (def.ward && --this.wards === 0) this.broadcast({ t: 'chat', kind: 'god', from: 'The Rad Deity', text: 'My wardens. My lovely, expensive wardens. Come in, then.' });
+    // This season's featured dungeon opens twice as often.
+    if (def.portal && Math.random() < def.portal[1] * (seasonAt(Date.now()).featured === def.portal[0] ? 2 : 1)) this.openDungeon(def.portal[0], e.x, e.y);
+    if (def.ward && --this.wards === 0) this.broadcast({ t: 'chat', kind: 'god', from: 'The Rad Deity', text: this.kind === 'castle' ? 'My wardens. My lovely, expensive wardens. Come in, then.' : 'You broke my yes-men. Do you know how hard it is to find people who agree with ME?' });
 
     if (this.kind === 'realm') {
       this.score += def.score ?? (def.xp >= 450 ? 4 : 1);
@@ -410,12 +441,13 @@ export class World {
         if (!this.closing) this.after(240000, () => { if (!this.closing) this.spawnEnemy(def.key, s.x, s.y, { setpiece: s }); });
         if (Math.random() < 0.25) {
           this.broadcast({ t: 'chat', kind: 'god', from: 'The Rad Deity', text: 'Fine. Meet something worse.' });
-          this.after(3000, () => this.spawnEnemy(pick(['prismTitan', 'bellmother']), s.x, s.y));
+          this.after(3000, () => this.spawnEnemy(pick(['prismTitan', 'bellmother', 'tidecaller']), s.x, s.y));
         }
       }
-    } else if (def.role === 'boss' && !def.ward) {
+    } else if (def.role === 'boss' && !def.ward && --this.bosses <= 0) {
+      this.fallen = { x: e.x, y: e.y }; for (const p of this.players.values()) if (this.helped?.has(p.account.id)) cleared(p, this.kind);
       this.after(1500, () => this.spawnPortal('hearth', e.x, e.y + 2, 'Way out', 0, { exit: true }));
-      if (this.kind === 'castle') this.game.announce('The Rad Deity has fallen. He will be back. He is petty like that.');
+      const news = { castle: 'The Rad Deity has fallen. He will be back. He is petty like that.', undercroft: 'The Rad Deity has fallen twice in one day. He is asking people not to talk about it.', sanctum: 'The Rad Deity has fallen a third time, in the good lighting, in front of everyone.' }[this.kind]; if (news) this.game.announce(news);
     }
   }
   openDungeon(key, x, y) {
@@ -482,7 +514,7 @@ export class World {
       const reach = (VIEW_R + 6) ** 2;
       const from = p.missed ? 0 : this.oldVolleys.length, vol = volleys.filter((v, i) => i >= from && dist2(v.x, v.y, p.x, p.y) < reach).slice(0, 250);
       const from2 = p.missed ? 0 : this.oldVfx.length, vfx = effects.filter((v, i) => i >= from2 && dist2(v.x, v.y, p.x, p.y) < reach).slice(0, 250);
-      const self = Math.ceil(p.hp) * 4294967296 + Math.floor(p.mp) * 65536 + p.fx;
+      const self = Math.ceil(p.hp) * 2 ** 34 + Math.floor(p.mp) * 2 ** 22 + p.fx;
       p.missed = false; if (vol.length) p.busyUntil = now + 1500;
       let mask = 0;
       if (self !== p.sentSelf) mask |= SEC.SELF;
@@ -492,15 +524,15 @@ export class World {
       p.sentAt = now; p.sentSelf = self;
 
       w.reset(); w.u32(now); w.u16(mask);
-      if (mask & SEC.SELF) { w.u16(Math.max(0, Math.ceil(p.hp))); w.u16(Math.max(0, Math.floor(p.mp))); w.u16(p.fx); }
+      if (mask & SEC.SELF) { w.u16(Math.max(0, Math.ceil(p.hp))); w.u16(Math.max(0, Math.floor(p.mp))); w.u32(p.fx); }
       if (enter.length) { w.u8(enter.length); for (const e of enter) writeEnter(w, e); }
       if (leave.length) { w.u8(leave.length); for (const id of leave) w.u16(id); }
       if (move.length) { w.u8(move.length); for (const e of move) { w.u16(e.id); w.u16(q(e.x)); w.u16(q(e.y)); } }
       if (nudge.length) { w.u8(nudge.length / 3); for (let i = 0; i < nudge.length; i += 3) { w.u16(nudge[i]); w.i8(nudge[i + 1]); w.i8(nudge[i + 2]); } }
       if (hp.length) { w.u8(hp.length); for (const e of hp) { w.u16(e.id); w.u8(e.hpByte); } }
       if (fire.length) { w.u8(fire.length / 2); for (let i = 0; i < fire.length; i += 2) { w.u16(fire[i]); w.u8(fire[i + 1]); } }
-      if (eff.length) { w.u8(eff.length); for (const e of eff) { w.u16(e.id); w.u16(e.fx); } }
-      if (vol.length) { w.u8(vol.length); for (const v of vol) { w.u8(v.a.id); w.u16(q(v.x)); w.u16(q(v.y)); w.u16(v.pa); w.u8(Math.min(255, now - v.t)); } }
+      if (eff.length) { w.u8(eff.length); for (const e of eff) { w.u16(e.id); w.u32(e.fx); } }
+      if (vol.length) { w.u8(vol.length); for (const v of vol) { w.u16(v.a.id); w.u16(q(v.x)); w.u16(q(v.y)); w.u16(v.pa); w.u8(Math.min(255, now - v.t)); } }
       if (p.hits.length) { const n = Math.min(250, p.hits.length / 2); w.u8(n); for (let i = 0; i < n; i++) { w.u16(p.hits[i * 2]); w.i16(p.hits[i * 2 + 1]); } p.hits.length = 0; }
       if (vfx.length) { w.u8(vfx.length); for (const v of vfx) { w.u8(v.type); w.u16(q(v.x)); w.u16(q(v.y)); w.u8(Math.min(255, v.r * 16)); } }
       p.sendBinary(w.done());

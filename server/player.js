@@ -1,16 +1,19 @@
 import { KIND, DEVICE, FX, VFX, BAG, MAX_LEVEL, MAX_POTS, MAX_REWIND_MS, SIM_MS, PLAYER_GRACE_MS, DASH } from '../shared/constants.js';
 import { CLASSES, CLASS_KEYS, STATS, statsAtLevel, xpForLevel, XP_PER_FAME, damageMult, damageTaken, moveSpeed, attackRate, hpRegen, mpRegen, combatTrigger, combatMs } from '../shared/stats.js';
-import { ITEMS, HP_POT, MP_POT, SPELL_SHOT, byKind, canEquip } from '../shared/items.js';
+import { ITEMS, HP_POT, MP_POT, SPELL_SHOT, CLAWS, INSPIRED_REACH, byKind, canEquip } from '../shared/items.js';
 import { TILES, canStand, tileAt } from '../shared/tiles.js';
-import { SPELL_VOLLEY, unpackAngle } from '../shared/protocol.js';
+import { SKILL_VOLLEY, unpackAngle } from '../shared/protocol.js';
 import { clamp, dist2 } from '../shared/util.js';
+import { countStars, raiseAmount } from '../shared/progress.js';
+import { SKILL } from './skills.js';
+import { hatch, legacy, me, petStep, record, setPet } from './progress.js';
 
 export function newCharacter(cls) {
   const c = CLASSES[cls];
   return {
     level: 1, xp: 0, fameXp: 0, pots: Array(8).fill(0),
     equip: [byKind(c.weapon, 0), byKind(c.ability, 0), byKind(c.armor, 0), null],
-    inv: Array(8).fill(null), hpPots: 3, mpPots: 2,
+    inv: Array(8).fill(null), hpPots: 3, mpPots: 2, feats: {},
   };
 }
 
@@ -18,14 +21,17 @@ export function newCharacter(cls) {
 export class Player {
   constructor(game, conn, account, charRow) {
     Object.assign(this, { game, conn, account, charId: charRow.id, cls: charRow.cls, name: account.name, kind: KIND.PLAYER, type: CLASS_KEYS.indexOf(charRow.cls) });
-    const { level, xp, fameXp, pots, equip, inv, hpPots, mpPots } = charRow;
-    Object.assign(this, { level, xp, fameXp, pots, equip, inv, hpPots, mpPots });
+    const { level, xp, fameXp, pots, equip, inv, hpPots, mpPots, feats = {} } = charRow;
+    Object.assign(this, { level, xp, fameXp, pots, equip, inv, hpPots, mpPots, feats });
+    this.stars = countStars(account.best); this.guildName = account.guild?.name ?? ''; this.petAt = 0; this.petByte = 0; setPet(this);
     this.fx = 0; this.fxUntil = new Map(); this.hits = []; this.known = new Map(); this.seenTick = 0;
     this.refresh(); this.hp = this.max[0]; this.mp = this.max[1];
     this.savedAt = game.now; this.bag = null; this.bagRev = 0; this.jsonBudget = 40; this.nextAbility = 0; this.tpAt = 0; this.dashes = DASH.max; this.dashAt = 0; this.dodgeAt = -1e9; this.portalAt = 0;
     this.fireByte = 255; this.firingUntil = 0; this.chatAt = 0;
   }
-  data() { const { level, xp, fameXp, pots, equip, inv, hpPots, mpPots } = this; return { level, xp, fameXp, pots, equip, inv, hpPots, mpPots }; }
+  data() { const { level, xp, fameXp, pots, equip, inv, hpPots, mpPots, feats } = this; return { level, xp, fameXp, pots, equip, inv, hpPots, mpPots, feats }; }
+  fame() { return Math.floor(this.fameXp / XP_PER_FAME); }
+  maxed() { return this.base.every((v, i) => v >= CLASSES[this.cls].cap[i]); }
   save() { this.savedAt = this.game.now; if (this.ai || this.dead) return; this.game.store.save(this.account, this.charId, this.data()); if (this.game.now - (this.sealedAt ?? -1e9) > 60000) this.sendSeal(); }
 
   // ------------------------------------------------------------- network ---
@@ -50,6 +56,7 @@ export class Player {
     this.base = lv.map((v, i) => Math.min(c.cap[i], v + this.pots[i]));
     this.max = this.base.slice();
     for (const id of this.equip) for (const [k, v] of Object.entries(ITEMS[id]?.bonus ?? {})) this.max[STATS.indexOf(k)] += v;
+    for (const [i, n] of Object.entries(this.account.raise?.[this.cls] ?? {})) this.max[i] += raiseAmount(+i, n);
     this.weapon = this.equip[0] ?? 255;
     this.rateByte = Math.round(attackRate(this.max[5]) * 20);
     if (this.hp > this.max[0]) this.hp = this.max[0];
@@ -60,7 +67,7 @@ export class Player {
   gainXp(xp) {
     if (this.level >= MAX_LEVEL) {
       const before = Math.floor(this.fameXp / XP_PER_FAME); this.fameXp += xp;
-      if (Math.floor(this.fameXp / XP_PER_FAME) === before) return;
+      if (Math.floor(this.fameXp / XP_PER_FAME) === before) return; record(this);
     } else {
       // One kill can never be worth more than a fifth of a level.
       this.xp += Math.min(xp, xpForLevel(this.level) / 5);
@@ -68,7 +75,7 @@ export class Player {
       while (this.level < MAX_LEVEL && this.xp >= xpForLevel(this.level)) { this.xp -= xpForLevel(this.level); this.level++; up = true; }
       if (up) {
         if (this.level >= MAX_LEVEL) this.xp = 0;
-        this.refresh(); this.hp = this.max[0]; this.mp = this.max[1];
+        this.refresh(); this.hp = this.max[0]; this.mp = this.max[1]; record(this);
         this.world.vfx(VFX.LEVEL, this.x, this.y, 1);
         if (this.level === MAX_LEVEL) this.world.broadcast({ t: 'chat', kind: 'info', text: `${this.name} reached level 20.` });
       }
@@ -79,6 +86,7 @@ export class Player {
 
   // -------------------------------------------------------------- moving ---
   enter(world, x, y) {
+    if (this.trade) this.game.social.cancel(this);
     if (this.world) this.world.removeEnt(this);
     this.gone = false; this.x = x; this.y = y; this.known.clear(); this.hitBy = new Set(); this.hits.length = 0;
     this.sentAt = 0; this.sentSelf = -1; this.bag = null; this.bagRev = 0; this.quest = undefined; this.bossId = 0; this.lastShot = 0; this.guard = null;
@@ -86,7 +94,7 @@ export class Player {
     world.addEnt(this); world.players.set(this.id, this);
     this.send({ t: 'world', kind: world.kind, seed: world.seed, name: world.name, sum: world.map.sum, you: this.id, x, y, now: this.game.now,
       beacons: world.beaconOn, score: world.pct ?? 0, closing: world.closing, safe: world.safe });
-    this.sendStats(); this.sendInv();
+    this.sendStats(); this.sendInv(); if (world.safe && !this.ai) { record(this); me(this); }
   }
   correct() { this.send({ t: 'pos', x: this.x, y: this.y }); }
 
@@ -108,14 +116,15 @@ export class Player {
     this.viewT = t1;
     w.hitTest(this, t0, t1, x0, y0);
     if (this.gone || w.safe) return;
-    const weapon = ITEMS[this.equip[0]];
+    const weapon = ITEMS[this.equip[0]], bear = this.fx & FX.BEAST && this.beast;
+    let shot = bear ? { ...CLAWS, ...this.beast } : weapon?.shot; if (shot && this.fx & FX.INSPIRED) shot = { ...shot, life: shot.life * INSPIRED_REACH };
     for (const s of m.shots) {
-      if (!weapon) break;
+      if (!shot || this.fx & FX.STUNNED) break;
       const gap = 1000 / attackRate(this.max[5], this.fx) * 0.9 - 10;
       if (s.t < this.lastShot + gap || s.t > t1 || s.t < t0 - 150) continue;
       this.lastShot = s.t;
       const f = clamp((s.t - t0) / dt, 0, 1), angle = unpackAngle(s.angle);
-      w.addPlayerShots(this, weapon.shot, x0 + (this.x - x0) * f, y0 + (this.y - y0) * f, angle, s.t, damageMult(this.max[2], this.fx));
+      w.addPlayerShots(this, shot, x0 + (this.x - x0) * f, y0 + (this.y - y0) * f, angle, s.t, damageMult(this.max[2], this.fx));
       this.fireByte = Math.min(254, s.angle >> 8); this.firingUntil = now + 1100 / attackRate(this.max[5], this.fx) + 100;
     }
   }
@@ -132,6 +141,7 @@ export class Player {
     this.jsonBudget = Math.min(40, this.jsonBudget + 1);
     if (this.world.steps % 4 === this.id % 4) this.watchGround();
     if (this.world.steps % 10 === this.id % 10) this.watchQuest();
+    if (this.petByte) petStep(this, now);
     if (this.statsDirty && this.world.steps % 5 === 0) { this.statsDirty = false; this.sendStats(); }
     if (this.hitBy.size > 4000) this.hitBy.clear();
     if (now - this.savedAt > 30000) this.save();
@@ -176,12 +186,14 @@ export class Player {
   heal(n) { if (this.fx & FX.SICK) return; const got = Math.min(n, this.max[0] - this.hp); this.hp += got; this.hits.push(this.id, -Math.round(got)); }
   die(by) {
     this.dead = true;
-    const fame = Math.floor(this.fameXp / XP_PER_FAME), w = this.world;
-    if (!this.ai) this.game.store.bury(this.account, this.charId, by, fame);
+    if (this.trade) this.game.social.cancel(this);
+    const own = this.fame(), extra = legacy(this).map(([why, pct]) => [why, Math.floor(own * pct / 100)]).filter(([, n]) => n), fame = own + extra.reduce((n, x) => n + x[1], 0), w = this.world;
+    record(this);
+    if (!this.ai) { this.game.store.bury(this.account, this.charId, by, fame); this.game.social.bank(this, fame); }
     w.vfx(VFX.DEATH, this.x, this.y, 1.5);
     w.removeEnt(this);
     w.broadcast({ t: 'chat', kind: 'info', text: `${this.name} died at level ${this.level}, killed by ${by}.` });
-    this.send({ t: 'death', by, level: this.level, fame, total: this.account.fame, cls: this.cls, equip: this.equip });
+    this.send({ t: 'death', by, level: this.level, fame, own, extra, total: this.account.fame, cls: this.cls, equip: this.equip });
     if (this.ai) this.ai.died(by); else { this.sendSeal(); this.game.release(this); }
   }
 
@@ -190,14 +202,14 @@ export class Player {
   release() {
     const { min, max, wis } = this.guard, more = 1 + 0.3 * Math.min(8, this.blocked); this.guard = null;
     if (this.gone || this.world.safe) return;
-    this.world.addPlayerShots(this, { ...SPELL_SHOT, n: 16, min, max }, this.x, this.y, 0, this.game.now, wis * more);
-    this.world.newVolleys.push({ a: { id: SPELL_VOLLEY }, x: this.x, y: this.y, pa: 0, t: this.game.now });
+    this.world.addPlayerShots(this, { ...SPELL_SHOT, min, max }, this.x, this.y, 0, this.game.now, wis * more);
+    this.world.newVolleys.push({ a: { id: SKILL_VOLLEY }, x: this.x, y: this.y, pa: 0, t: this.game.now });
   }
   /** Allow one burst of extra distance. The browser does the moving; input() still checks it. */
   dash(t) {
     const now = this.game.now;
     const have = Math.min(DASH.max, this.dashes + (now - this.dashAt) / DASH.wait);
-    if (have < 0.85 || this.fx & FX.PARALYZED) return false;   // a little under 1, to allow for uneven networks
+    if (have < 0.85 || this.fx & (FX.PARALYZED | FX.STASIS)) return false;   // a little under 1, to allow for uneven networks
     this.dashes = have - 1; this.dashAt = now; this.credit += DASH.tiles;
     // Timed on the browser's clock, like every hit, so a slow connection does not shorten the protection.
     this.dodgeAt = Number.isFinite(t) ? clamp(t, now - MAX_REWIND_MS, now) : this.viewT; return true;
@@ -208,12 +220,14 @@ export class Player {
     if (this.fx & FX.QUIET || this.mp < it.mp) return;
     this.mp -= it.mp; this.nextAbility = now + 500;
     const wis = Math.max(1, 1 + (this.max[7] - 50) / 50);
-    if (it.spell) {
+    if (it.skill) {
+      const ang = Math.atan2(y - this.y, x - this.x); SKILL[it.kind](w, this, it, x, y, ang, now, wis);
+    } else if (it.spell) {
       const d = Math.sqrt(dist2(x, y, this.x, this.y)), f = d > 10 ? 10 / d : 1;
       x = this.x + (x - this.x) * f; y = this.y + (y - this.y) * f;
-      const shot = { ...SPELL_SHOT, n: it.spell.n, min: it.spell.min, max: it.spell.max };
+      const shot = { ...SPELL_SHOT, min: it.spell.min, max: it.spell.max };
       w.addPlayerShots(this, shot, x, y, 0, now, wis);
-      w.newVolleys.push({ a: { id: SPELL_VOLLEY + it.tier }, x, y, pa: 0, t: now });
+      w.newVolleys.push({ a: { id: SKILL_VOLLEY }, x, y, pa: 0, t: now });
     } else if (it.heal) {
       for (const p of w.playersNear(this.x, this.y, it.radius)) p.heal(it.heal * wis);
       w.vfx(VFX.HEAL, this.x, this.y, it.radius);
@@ -268,6 +282,7 @@ export class Player {
     this.moved(a, b);
   }
   moved(...boxes) {
+    if (this.trade) this.game.social.cancel(this, 'The trade was called off because an item moved.');
     for (const x of boxes) if (x.k === 'b') this.bag.rev++;
     if (boxes.some((x) => x.k === 'e')) { this.refresh(); this.sendStats(); }
     this.sendInv(); this.save();
@@ -275,6 +290,8 @@ export class Player {
   use(ref) {
     const a = this.box(ref); if (!a || a.k === 'v' || a.k === 'e') return;
     const it = ITEMS[a.list[a.i]]; if (!it) return;
+    if (it.kind === 'egg' && a.k === 'i') return hatch(this, a);
+    if (it.kind === 'key' && a.k === 'i') { if (this.game.unlock(this, it.opens)) { a.list[a.i] = null; this.moved(a); } return; }
     if (it.kind !== 'potion') return this.swap(ref);
     if (this.drink(it.id)) { a.list[a.i] = null; this.moved(a); }
   }
@@ -297,12 +314,13 @@ export class Player {
     w.vfx(VFX.TELEPORT, this.x, this.y, 1);
     this.correct();
   }
-  chat(text, all) {
+  chat(text, all, guild) {
     const now = this.game.now;
     if (typeof text !== 'string' || now < this.chatAt) return;
     text = text.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim().slice(0, 140);
     if (!text) return;
     this.chatAt = now + 700;
+    if (guild) { const x = this.game.social.mine(this); return x ? this.game.social.say(x.g, text, this) : this.send({ t: 'chat', kind: 'info', text: 'You are not in a guild. Press G to found one.' }); }
     const msg = { t: 'chat', kind: 'player', from: this.name, id: this.id, text, ai: this.ai ? 1 : undefined, all: all ? 1 : undefined };
     if (all) this.game.broadcast(msg); else this.world.broadcast(msg);
     if (!this.ai) this.game.crowd?.hear(this, text, all);

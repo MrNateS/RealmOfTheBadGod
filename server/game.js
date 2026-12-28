@@ -1,8 +1,11 @@
 import { World } from './world.js';
 import { Player, newCharacter } from './player.js';
 import { Crowd } from './ai.js';
-import { CLASSES } from '../shared/stats.js';
-import { SIM_MS, SEND_EVERY, REALM_CAP, CHAR_SLOTS } from '../shared/constants.js';
+import { Social } from './social.js';
+import { handle } from './progress.js';
+import { CLASSES, unlocked } from '../shared/stats.js';
+import { SIM_MS, SEND_EVERY, REALM_CAP } from '../shared/constants.js';
+import { DUNGEONS } from '../shared/enemies.js';
 import { dist2 } from '../shared/util.js';
 import { readInput } from '../shared/protocol.js';
 
@@ -12,7 +15,7 @@ const seed = () => Math.floor(Math.random() * 0xffffffff) >>> 0;
 
 export class Game {
   constructor(store, { ai = 0 } = {}) {
-    this.store = store; this.t0 = performance.now(); this.now = 0; this.steps = 0;
+    this.store = store; this.social = new Social(this); this.t0 = performance.now(); this.now = 0; this.steps = 0;
     this.worlds = new Set(); this.hearths = []; this.realms = []; this.byAccount = new Map(); this.tickMs = [];
     this.addHearth(); this.addRealm();
     this.crowd = ai ? new Crowd(this, ai) : null;
@@ -87,6 +90,14 @@ export class Game {
     }
     this.dropRealm(realm);
   }
+  /** Someone used one of the two rare keys. True when it was spent. */
+  unlock(p, to) {
+    const w = p.world, from = { undercroft: ['castle', 'This only means something in his throne room, after he falls.'], sanctum: ['undercroft', 'This only means something in the Undercroft, after he falls again.'] }[to], no = (text) => { p.send({ t: 'chat', kind: 'info', text }); return false; };
+    if (w.kind !== from[0] || !w.fallen) return no(from[1]);
+    if (w.opened) return no('The way down is already open.');
+    w.opened = true; w.spawnPortal(to, w.fallen.x, w.fallen.y - 3, DUNGEONS[to].name, 90000);
+    w.broadcast({ t: 'chat', kind: 'god', from: 'The Rad Deity', text: to === 'sanctum' ? 'Oh, you want to see the REAL me. Everyone does, at first.' : 'Who gave you that? Nobody is supposed to come down here.' }); return true;
+  }
   broadcast(msg) { for (const w of this.worlds) w.broadcast(msg); }
   announce(text) { this.broadcast({ t: 'chat', kind: 'info', text }); }
   toHearth(p) {
@@ -125,7 +136,7 @@ export class Game {
   }
   lobby(c, extra = {}) {
     const a = c.account;
-    c.ws.send(JSON.stringify({ t: 'lobby', token: a.token, name: a.name, fame: a.fame, slots: CHAR_SLOTS, legends: this.store.top,
+    c.ws.send(JSON.stringify({ t: 'lobby', token: a.token, name: a.name, fame: a.fame, slots: a.slots, reach: a.reach, best: a.best, raise: a.raise, legends: this.store.top,
       seal: this.store.seal(a) ?? undefined, chars: a.chars.map(({ id, cls, level, equip, fameXp }) => ({ id, cls, level, equip, fameXp })), online: this.byAccount.size, ai: this.crowd?.active ?? 0, ...extra }));
   }
   message(c, m) {
@@ -148,7 +159,7 @@ export class Game {
         return this.store.setName(c.account, m.name).then((ok) => this.lobby(c, ok ? {} : taken), () => this.lobby(c, { error: 'Could not save the name. Try again.' })).finally(() => { c.busy = false; });
       }
       if (m.t === 'create') {
-        if (!c.account.name || !Object.hasOwn(CLASSES, m.cls)) return;
+        if (!c.account.name || !Object.hasOwn(CLASSES, m.cls) || !unlocked(m.cls, c.account.reach)) return;
         const id = this.store.createChar(c.account, m.cls, newCharacter(m.cls));
         return id ? this.play(c, id) : this.lobby(c, { error: 'Every character slot is in use.' });
       }
@@ -166,15 +177,17 @@ export class Game {
       case 'enter': return this.enterPortal(p, m.id);
       case 'hearth': if (p.world.kind !== 'hearth') this.toHearth(p); return;
       case 'travel': return p.travel(m.i);
-      case 'chat': return p.chat(m.text, !!m.all);
+      case 'chat': return p.chat(m.text, !!m.all, !!m.guild);
       case 'quit': this.quit(c); return this.lobby(c);
     }
+    return handle(p, m) || this.social.handle(p, m);
   }
   async login(c, m) {
     if (c.busy) return; c.busy = true;
     try {
       let a = await this.store.login(m.token, m.seal);
       if (a === 'ask') { c.busy = false; return c.ws.send('{"t":"seal?"}'); }
+      await this.social.check(a);
       if (c.gone) return;
       const old = this.byAccount.get(a.id);
       // The older window holds the newest state, so take it over from there.
@@ -191,12 +204,12 @@ export class Game {
   }
   /** Called after death: the connection goes back to choosing a character. */
   release(p) { const c = this.byAccount.get(p.account.id); if (c?.player === p) c.player = null; }
-  quit(c) { const p = c.player; if (!p) return; c.player = null; p.save(); p.world.removeEnt(p); }
+  quit(c) { const p = c.player; if (!p) return; if (p.trade) this.social.cancel(p); c.player = null; p.save(); p.world.removeEnt(p); }
   leave(c) { c.gone = true; this.quit(c); if (c.account && this.byAccount.get(c.account.id) === c) this.byAccount.delete(c.account.id); }
   /** Save everyone before letting them go, so they find their newest state wherever they reconnect. */
   async stop() { this.stopped = true; clearTimeout(this.timer); const all = [...this.byAccount.values()]; for (const c of all) this.leave(c); await this.store.close().catch(() => {}); for (const c of all) c.ws.close(1012, 'Server restarting'); }
   health() {
     const s = [...this.tickMs].sort((a, b) => a - b), at = (f) => +(s[Math.floor(s.length * f)] ?? 0).toFixed(1);
-    return { version: '1.2.0', players: this.byAccount.size, ai: this.crowd?.active ?? 0, savesKept: this.store.db.durable, worlds: this.worlds.size, realms: this.realms.map((r) => ({ name: r.name, players: r.players.size, enemies: r.enemies.size, score: r.pct ?? 0 })), stepMs: { median: at(0.5), p95: at(0.95), p99: at(0.99) }, memoryMB: Math.round(process.memoryUsage().rss / 1e6) };
+    return { version: '2.0.0', players: this.byAccount.size, ai: this.crowd?.active ?? 0, savesKept: this.store.db.durable, worlds: this.worlds.size, realms: this.realms.map((r) => ({ name: r.name, players: r.players.size, enemies: r.enemies.size, score: r.pct ?? 0 })), stepMs: { median: at(0.5), p95: at(0.95), p99: at(0.99) }, memoryMB: Math.round(process.memoryUsage().rss / 1e6) };
   }
 }

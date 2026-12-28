@@ -1,6 +1,7 @@
 // All art is drawn here as text and packed into one small texture at startup,
 // so the game downloads no image files. One letter is one pixel.
 import { ITEMS, SHORT_KINDS } from '../shared/items.js';
+import { MORE_ART, MORE_SHAPES } from './art.js';
 
 const PAL = {
   k: '#17151f', d: '#4a4a57', g: '#8f909e', w: '#f4f4f8', r: '#d2413f', R: '#7f2230', o: '#ec8a34', y: '#f6d44c',
@@ -154,7 +155,8 @@ const SHAPES = {
   ring: '~....|~..ww|~..wA|~.yyy|~yy..|~y...|~yy..|~.yyy',
   potion: '...nn...|...ww...|...ww...|..wAAw..|.wAAAAw.|.wAwAAw.|.wAAAZw.|..wwww..',
 };
-const TIER = [['#c9b08a', '#8a6f4c'], ['#8fd08a', '#4c8a52'], ['#7fb2f0', '#3f68b8'], ['#f0a050', '#a85a28'], ['#d07af0', '#7c38a8'], ['#f05a6a', '#98283c'], ['#ffe27a', '#b8892c']];
+const TIER = [['#c9b08a', '#8a6f4c'], ['#8fd08a', '#4c8a52'], ['#7fb2f0', '#3f68b8'], ['#f0a050', '#a85a28'], ['#d07af0', '#7c38a8'], ['#f05a6a', '#98283c'], ['#ffe27a', '#b8892c'], ['#7ff0e0', '#2f8f9c']];
+const EGGS = { false: ['#f2e6cf', '#b98d5f'], true: ['#ffd95a', '#c07d1e'] }, KEYS = { undercroft: ['#fff3d6', '#c03a4a'], sanctum: ['#f05a4a', '#ffd95a'] };
 const SPECIAL = ['#ffffff', '#6fe0d8'];
 const POTION = { Health: ['#f05050', '#902030'], Magic: ['#5080f0', '#283c90'], Life: ['#ffffff', '#d0a0b0'], Mana: ['#ffe680', '#c09030'], Attack: ['#c060f0', '#6c2c98'], Defense: ['#404050', '#202028'], Speed: ['#60e070', '#288040'], Dexterity: ['#ff9040', '#a85018'], Vitality: ['#f04050', '#801828'], Wisdom: ['#50b0ff', '#2060a0'] };
 
@@ -176,10 +178,10 @@ export function buildAtlas() {
     rows.forEach((r, j) => [...r].forEach((c, i) => { const col = extra?.[c] ?? PAL[c]; if (col) { g.fillStyle = col; g.fillRect(x + i, y + j, 1, 1); } }));
     FRAMES[name] = [x, y, w, h];
   };
-  for (const [k, art] of Object.entries(ART)) put(k, art);
+  for (const [k, art] of Object.entries({ ...ART, ...MORE_ART })) put(k, art);
   for (const it of ITEMS) {
-    const c = it.kind === 'potion' ? POTION[it.name.replace(/Essence of | Potion/, '')] : it.tier === undefined ? SPECIAL : TIER[SHORT_KINDS.includes(it.kind) ? it.tier * 2 : it.tier];
-    put(`item${it.id}`, SHAPES[it.kind], { A: c[0], Z: c[1] });
+    const c = it.kind === 'potion' ? POTION[it.name.replace(/Essence of | Potion/, '')] : it.kind === 'egg' ? EGGS[!!it.rare] : it.kind === 'key' ? KEYS[it.opens] : it.tier === undefined ? SPECIAL : TIER[SHORT_KINDS.includes(it.kind) ? it.tier * 2 : it.tier];
+    put(`item${it.id}`, SHAPES[it.kind] ?? MORE_SHAPES[it.kind], { A: c[0], Z: c[1] });
   }
   return atlas;
 }

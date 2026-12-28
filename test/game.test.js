@@ -8,7 +8,8 @@ import { CLASSES } from '../shared/stats.js';
 import { PROPS, canStand, isSolid } from '../shared/tiles.js';
 import { ENEMIES, ATTACKS, BIOMES, DUNGEONS } from '../shared/enemies.js';
 import { ITEMS, UT, HP_POT } from '../shared/items.js';
-import { Writer, writeInput, readInput, readFrame, SPELL_VOLLEY, packAngle } from '../shared/protocol.js';
+import { Writer, writeInput, readInput, readFrame, SKILL_VOLLEY, packAngle } from '../shared/protocol.js';
+import { PETS } from '../shared/progress.js';
 import { Store } from '../server/store.js';
 import { Game } from '../server/game.js';
 
@@ -40,7 +41,7 @@ test('every dungeon boss room can be reached', () => {
   const c = generate('castle', 1); assert.ok(reaches(c, c.spawn, c.boss));
 });
 test('ids fit their bytes on the network', () => {
-  assert.ok(ATTACKS.length < SPELL_VOLLEY && ENEMIES.length < 256 && ITEMS.length < 255);
+  assert.ok(ATTACKS.length < SKILL_VOLLEY && ENEMIES.length < 256 && ITEMS.length < 65535);
 });
 test('input survives encoding, and junk is refused', () => {
   const m = readInput(writeInput(new Writer(), 5000, 10.5, 20.25, [{ t: 4950, angle: packAngle(1) }]));
@@ -151,8 +152,9 @@ test('AI players fight, level, chat, answer and leave when nobody is around', as
   a.ws.handlers.close(); run(200); assert.equal(game.crowd.active, 0);
 });
 test('every enemy, prop and class has art, and every portal leads somewhere', async () => {
-  const art = await readFile(new URL('../client/sprites.js', import.meta.url), 'utf8');
-  for (const k of [...ENEMIES.map((e) => e.sprite ?? e.key), ...PROPS.filter(Boolean).map((p) => p.sprite), ...Object.keys(CLASSES), ...new Set(ITEMS.map((i) => i.kind))]) assert.match(art, new RegExp(`\\b${k}: '`), k);
+  const art = (await Promise.all(['sprites', 'art'].map((f) => readFile(new URL(`../client/${f}.js`, import.meta.url), 'utf8')))).join('\n');
+  for (const k of [...ENEMIES.map((e) => e.sprite ?? e.key), ...PROPS.filter(Boolean).map((p) => p.sprite), ...Object.keys(CLASSES), ...PETS.map((p) => p.sprite), ...new Set(ITEMS.map((i) => i.kind))]) assert.match(art, new RegExp(`\\b${k}: '`), k);
+  for (const [k, d] of Object.entries(DUNGEONS)) if (d.layout !== 'arena') assert.ok(ENEMIES.some((e) => e.portal?.[0] === k), `nothing opens ${k}`);
   for (const e of ENEMIES) { if (e.portal) assert.ok(DUNGEONS[e.portal[0]], e.key); for (const l of e.loot) if (l.ut) assert.ok(UT[l.ut] >= 0, l.ut); }
 });
 test('items cannot be copied, worn by the wrong class, or pulled from afar', async () => {

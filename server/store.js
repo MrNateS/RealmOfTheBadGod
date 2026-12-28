@@ -12,6 +12,10 @@ import { CHAR_SLOTS, VAULT_SIZE } from '../shared/constants.js';
 const hash = (t) => createHash('sha256').update(t).digest('base64url').slice(0, 32);
 const validToken = (t) => typeof t === 'string' && /^[0-9a-f]{48}$/.test(t);
 
+/** An account with nothing in it. Saves made before a field existed get its value from here.
+ *  best: most fame per class. reach: highest level per class. raise: dungeon clears per class and stat. */
+export const blank = (id, name = null) => ({ id, v: 0, name, fame: 0, vault: Array(VAULT_SIZE).fill(null), next: 1, chars: [], slots: CHAR_SLOTS, best: {}, reach: {}, raise: {}, pets: [], pet: -1, season: null, guild: null });
+
 export class Store {
   constructor(opts = {}) { this.db = new Database(opts); this.secret = opts.secret; this.top = []; }
   async open() { await this.db.open(); this.top = (await this.db.get('legends').catch(() => null))?.list ?? []; return this; }
@@ -26,7 +30,7 @@ export class Store {
     try { const o = JSON.parse(Buffer.from(body, 'base64url').toString()); return o.k === id ? o.d : null; } catch { return null; }
   }
 
-  doc(a) { return { v: a.v, name: a.name, fame: a.fame, vault: a.vault, next: a.next, chars: a.chars }; }
+  doc(a) { const { v, name, fame, vault, next, chars, slots, best, reach, raise, pets, pet, season, guild } = a; return { v, name, fame, vault, next, chars, slots, best, reach, raise, pets, pet, season, guild }; }
   put(a) { a.v++; this.db.put(`a:${a.id}`, structuredClone(this.doc(a))); }
 
   /** Returns the account, or 'ask' when the browser should send its sealed copy first. */
@@ -43,7 +47,8 @@ export class Store {
         if (doc?.name && !down && !(await this.own(doc.name, id))) doc.name = null;
       }
     }
-    const a = { id, token, v: 0, name: null, fame: 0, vault: Array(VAULT_SIZE).fill(null), next: 1, chars: [], ...doc };
+    const a = { ...blank(id), token, ...doc };
+    for (const c of a.chars) a.reach[c.cls] = Math.max(a.reach[c.cls] ?? 0, c.level);   // saves from before classes were unlocked
     if (restored) this.put(a);
     return a;
   }
@@ -52,7 +57,7 @@ export class Store {
   async setName(a, name) { if (!(await this.own(name, a.id))) return false; a.name = name; this.put(a); return true; }
 
   createChar(a, cls, data) {
-    if (a.chars.length >= CHAR_SLOTS) return null;
+    if (a.chars.length >= a.slots) return null;
     const c = { id: a.next++, cls, ...data }; a.chars.push(c); this.put(a); return c.id;
   }
   save(a, charId, data) { const c = a.chars.find((x) => x.id === charId); if (c) Object.assign(c, data); this.put(a); }

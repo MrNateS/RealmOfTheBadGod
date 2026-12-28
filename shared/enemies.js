@@ -93,7 +93,7 @@ enemy('imp', { name: 'Cinder Imp', biome: 'desert', lvl: 15, hp: 300, xp: 140, s
 enemy('minotaur', { name: 'Dune Minotaur', biome: 'desert', lvl: 17, hp: 780, xp: 210, def: 12, size: 1.5, speed: 3.2, ai: 'charge', group: [1, 2],
   attacks: [hit(1300, { n: 5, arc: 50, dmg: 52, speed: 7.5, life: 700, sprite: 'slash', color: '#ffe8c0' })], loot: [gear(3, 5, 0.12), heal(0.2)] });
 enemy('sandGolem', { name: 'Sand Golem', biome: 'desert', lvl: 18, hp: 1000, xp: 240, def: 18, size: 1.6, speed: 1.4, group: [1, 1],
-  attacks: [hit(2400, { n: 10, arc: 360, dmg: 50, speed: 4, life: 2000, sprite: 'rockshot', size: 0.7, color: '#e0b878', ...slow })], loot: [gear(3, 5, 0.14), heal(0.2)] });
+  attacks: [hit(2400, { n: 10, arc: 360, dmg: 50, speed: 4, life: 2000, sprite: 'rockshot', size: 0.7, color: '#e0b878', ...slow })], loot: [gear(3, 5, 0.14), heal(0.2)], portal: ['tomb', 0.02] });
 enemy('glasscoil', { name: 'Glasscoil', biome: 'desert', lvl: 16, hp: 420, xp: 165, def: 6, speed: 3, ai: 'orbit', keep: 6, group: [1, 2],
   attacks: [hit(1500, { n: 4, arc: 18, dmg: 46, speed: 7.5, life: 1200, sprite: 'shard', color: '#a8fff0', ...broken })], loot: [gear(3, 4, 0.1), heal()], portal: ['foundry', 0.05] });
 enemy('sunpriest', { name: 'Priest of Noon', biome: 'desert', lvl: 18, hp: 560, xp: 220, def: 8, ai: 'orbit', keep: 7, group: [1, 2],
@@ -144,7 +144,7 @@ enemy('lich', { name: 'Gravecaller Lich', role: 'hero', lvl: 11, hp: 4500, xp: 9
   spawn: { key: 'bones', n: 2, every: 6000, max: 6 }, loot: [gear(2, 4, 0.9), pot('any', 0.35), heal(0.6)] });
 enemy('colossus', { name: 'Buried Colossus', role: 'hero', lvl: 17, hp: 9000, xp: 1800, def: 20, size: 2.6, speed: 1.2, group: [1, 1], score: 60,
   attacks: [hit(1800, { n: 9, arc: 120, dmg: 60, speed: 5.5, life: 1700, sprite: 'rockshot', size: 0.8, color: '#f0c080' }), hit(2600, { dmg: 95, bomb: true, life: 1200, radius: 2.8, color: '#e0a050' })],
-  spawn: { key: 'scarab', n: 2, every: 9000, max: 4 }, loot: [gear(3, 5, 0.9), pot('any', 0.5), heal(0.6)] });
+  spawn: { key: 'scarab', n: 2, every: 9000, max: 4 }, loot: [gear(3, 5, 0.9), pot('any', 0.5), heal(0.6)], portal: ['tomb', 0.5] });
 enemy('roc', { name: 'Harrow, the Long Wind', role: 'hero', lvl: 12, hp: 5200, xp: 1000, def: 8, size: 2.6, speed: 3.4, ai: 'orbit', keep: 5, group: [1, 1], score: 60,
   attacks: [hit(1000, { n: 3, arc: 26, dmg: 40, speed: 8, life: 1300, sprite: 'shard', size: 0.6, color: '#d8ecff' }), hit(3200, { n: 5, arc: 360, dmg: 38, speed: 5, life: 2000, wave: 1.2, color: '#a0d0ff', ...slow }, { mode: 'spin', step: 30 })],
   spawn: { key: 'kite', n: 2, every: 9000, max: 4 }, loot: [gear(2, 4, 0.9), pot('spd', 0.35), ut('feather', 0.03), heal(0.6)] });
