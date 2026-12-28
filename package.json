@@ -1,0 +1,23 @@
+{
+  "name": "realm-of-the-bad-god",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A co-op bullet-hell MMO with permanent death, played in the browser.",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "node tools/build.js",
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "npm run build && npm start",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "loadtest": "node tools/loadtest.js"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
+  }
+}
