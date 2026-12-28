@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generate } from '../shared/mapgen.js';
-import { canStand, isSolid } from '../shared/tiles.js';
+import { readFile } from 'node:fs/promises';
+import { CLASSES } from '../shared/stats.js';
+import { PROPS, canStand, isSolid } from '../shared/tiles.js';
 import { ENEMIES, ATTACKS, BIOMES, DUNGEONS } from '../shared/enemies.js';
-import { ITEMS, HP_POT } from '../shared/items.js';
+import { ITEMS, UT, HP_POT } from '../shared/items.js';
 import { Writer, writeInput, readInput, readFrame, SPELL_VOLLEY, packAngle } from '../shared/protocol.js';
 import { Store } from '../server/store.js';
 import { Game } from '../server/game.js';
@@ -98,6 +100,22 @@ test('a dash gives one burst of distance, then has to recharge', () => {
   run(100); a.say({ t: 'dash' }); assert.ok(hop(3.4) > 3); run(100);
   a.say({ t: 'dash' }); assert.equal(hop(3.4), 0, 'still recharging');
   run(2100); hop(0.1); run(100); a.say({ t: 'dash' }); assert.ok(hop(3.4) > 3);
+});
+test('sentries shoot, clouds burn and slow, and a guard blocks then bursts', () => {
+  const { game, run, join } = setup(), r = game.realms[0], a = join('tinker', 'Ada'), b = join('witch', 'Hex'), c = join('duelist', 'Fen');
+  for (const e of [...r.enemies.values()]) r.removeEnt(e);
+  const foe = (p) => { p.enter(r, r.map.spawn.x, r.map.spawn.y); run(100); const e = r.spawnEnemy('scarecrow', p.x + 2, p.y); e.hp = e.maxHp = 1e6; return e; };
+  const cast = (x, e) => { x.say({ t: 'ability', x: e.x, y: e.y }); };
+  let e = foe(a.p); cast(a, e); run(2500); assert.ok(e.hp < e.maxHp, 'sentry'); assert.equal(r.devices.size, 1); r.removeEnt(e);
+  e = foe(b.p); cast(b, e); run(1000); assert.ok(e.hp < e.maxHp, 'cloud'); assert.ok(e.slowUntil > 0); r.removeEnt(e);
+  e = foe(c.p); c.p.safeUntil = 0; cast(c, e); const hp = c.p.hp; c.p.hurt({ dmg: 90 }, 'x'); assert.equal(c.p.hp, hp); run(1500); assert.ok(e.hp < e.maxHp, 'burst');
+  c.p.safeUntil = 0; c.p.hurt({ dmg: 50 }, 'x'); assert.ok(c.p.hp < hp);
+  run(12000); assert.equal(r.devices.size, 0);
+});
+test('every enemy, prop and class has art, and every portal leads somewhere', async () => {
+  const art = await readFile(new URL('../client/sprites.js', import.meta.url), 'utf8');
+  for (const k of [...ENEMIES.map((e) => e.sprite ?? e.key), ...PROPS.filter(Boolean).map((p) => p.sprite), ...Object.keys(CLASSES), ...new Set(ITEMS.map((i) => i.kind))]) assert.match(art, new RegExp(`\\b${k}: '`), k);
+  for (const e of ENEMIES) { if (e.portal) assert.ok(DUNGEONS[e.portal[0]], e.key); for (const l of e.loot) if (l.ut) assert.ok(UT[l.ut] >= 0, l.ut); }
 });
 test('items cannot be copied, worn by the wrong class, or pulled from afar', () => {
   const { game, join } = setup(), a = join('wizard', 'Thief'), p = a.p, sword = ITEMS.find((i) => i.kind === 'sword').id;

@@ -51,6 +51,8 @@ enemy('viper', { name: 'Dune Viper', biome: 'beach', lvl: 2, hp: 35, xp: 10, spe
   attacks: [hit(1300, { dmg: 9, speed: 7, life: 700, sprite: 'bolt', color: '#8fe060' })], loot: [gear(0, 1, 0.08), heal()] });
 enemy('jelly', { name: 'Tide Jelly', biome: 'beach', lvl: 3, hp: 70, xp: 14, speed: 1.2, ai: 'wander', group: [1, 3],
   attacks: [hit(2300, { n: 6, arc: 360, dmg: 8, speed: 3.5, life: 1300, sprite: 'ball', color: '#7ad8ff' })], loot: [gear(0, 1, 0.1), heal()] });
+enemy('gull', { name: 'Spiteful Gull', biome: 'beach', lvl: 3, hp: 42, xp: 13, speed: 4.4, ai: 'orbit', keep: 3.5, group: [2, 3],
+  attacks: [hit(1500, { dmg: 9, speed: 8, life: 650, sprite: 'shard', color: '#f4f4ff' })], loot: [gear(0, 1, 0.09), heal()], portal: ['grotto', 0.03] });
 // --- Fernwood, levels 3 to 8 ---------------------------------------------
 enemy('goblin', { name: 'Goblin Forager', biome: 'forest', lvl: 4, hp: 95, xp: 24, speed: 3.2, group: [2, 4],
   attacks: [hit(1100, { dmg: 15, speed: 7, life: 500, sprite: 'slash', color: '#d8f0a0' })], loot: [gear(0, 2, 0.08), heal()] });
@@ -62,6 +64,10 @@ enemy('nymph', { name: 'Leaf Nymph', biome: 'forest', lvl: 6, hp: 80, xp: 32, sp
   attacks: [hit(1500, { n: 2, arc: 20, dmg: 15, speed: 6, life: 1100, wave: 0.8, color: '#80ffb0' })], loot: [gear(1, 2, 0.1), heal()] });
 enemy('sporecap', { name: 'Sporecap', biome: 'forest', lvl: 6, hp: 160, xp: 35, speed: 0.8, ai: 'wander',
   attacks: [hit(2400, { n: 8, arc: 360, dmg: 16, speed: 3.2, life: 1800, sprite: 'ball', color: '#ffb0d0', ...slow })], loot: [gear(1, 2, 0.12), heal()] });
+enemy('mossback', { name: 'Mossback', biome: 'forest', lvl: 7, hp: 260, xp: 48, def: 5, size: 1.3, speed: 1.3, group: [1, 1],
+  attacks: [hit(1900, { n: 3, arc: 50, dmg: 19, speed: 4.5, life: 1300, sprite: 'rockshot', color: '#a8c080' })], loot: [gear(1, 3, 0.14), heal(0.2)], portal: ['cellar', 0.12] });
+enemy('beetle', { name: 'Horned Beetle', biome: 'forest', lvl: 6, hp: 130, xp: 34, def: 4, speed: 3.2, ai: 'charge', group: [1, 3],
+  attacks: [hit(1300, { n: 2, arc: 24, dmg: 16, speed: 6, life: 700, sprite: 'slash', color: '#c0a0ff' })], loot: [gear(1, 2, 0.1), heal()], portal: ['cellar', 0.05] });
 // --- Windmere, levels 7 to 13 --------------------------------------------
 enemy('blob', { name: 'Meadow Blob', biome: 'plains', lvl: 8, hp: 220, xp: 55, speed: 2, group: [2, 4],
   attacks: [hit(1700, { n: 5, arc: 60, dmg: 24, speed: 5, life: 1000, sprite: 'ball', color: '#a0f070' })], loot: [gear(1, 3, 0.08), heal()] });
@@ -73,6 +79,10 @@ enemy('orcSeer', { name: 'Orc Seer', biome: 'plains', lvl: 11, hp: 260, xp: 85, 
   attacks: [hit(2100, { n: 4, arc: 36, dmg: 32, speed: 6, life: 1500, color: '#ff8050', ...weak })], loot: [gear(2, 3, 0.11), heal()] });
 enemy('ogre', { name: 'Hill Ogre', biome: 'plains', lvl: 12, hp: 520, xp: 110, def: 8, size: 1.5, speed: 2, group: [1, 1],
   attacks: [hit(2000, { dmg: 55, speed: 5, life: 1500, sprite: 'rockshot', size: 0.9, color: '#c0a890' })], loot: [gear(2, 4, 0.14), heal(0.2)] });
+enemy('scarecrow', { name: 'Restless Scarecrow', biome: 'plains', lvl: 11, hp: 340, xp: 95, size: 1.3, ai: 'still', speed: 0, group: [1, 2],
+  attacks: [hit(1500, { n: 6, arc: 360, dmg: 30, speed: 5, life: 1500, sprite: 'shard', color: '#ffe08a' }, { mode: 'spin', step: 25 })], loot: [gear(2, 3, 0.12), heal(0.2)] });
+enemy('kite', { name: 'Runaway Kite', biome: 'plains', lvl: 10, hp: 170, xp: 72, speed: 4.6, ai: 'orbit', keep: 6, group: [1, 3],
+  attacks: [hit(1600, { n: 2, arc: 0, dmg: 28, speed: 6, life: 1500, wave: 1.1, color: '#ff9ab0' })], loot: [gear(2, 3, 0.09), heal()] });
 // --- Scorch Flats, levels 13 to 20 --------------------------------------------
 enemy('scarab', { name: 'Gilded Scarab', biome: 'desert', lvl: 14, hp: 340, xp: 130, def: 12, speed: 3.6, group: [2, 4],
   attacks: [hit(1300, { n: 3, arc: 30, dmg: 38, speed: 7, life: 850, color: '#ffd84a' })], loot: [gear(2, 4, 0.08), heal()] });
@@ -82,6 +92,10 @@ enemy('minotaur', { name: 'Dune Minotaur', biome: 'desert', lvl: 17, hp: 780, xp
   attacks: [hit(1300, { n: 5, arc: 50, dmg: 52, speed: 7.5, life: 700, sprite: 'slash', color: '#ffe8c0' })], loot: [gear(3, 5, 0.12), heal(0.2)] });
 enemy('sandGolem', { name: 'Sand Golem', biome: 'desert', lvl: 18, hp: 1000, xp: 240, def: 18, size: 1.6, speed: 1.4, group: [1, 1],
   attacks: [hit(2400, { n: 10, arc: 360, dmg: 50, speed: 4, life: 2000, sprite: 'rockshot', size: 0.7, color: '#e0b878', ...slow })], loot: [gear(3, 5, 0.14), heal(0.2)] });
+enemy('glasscoil', { name: 'Glasscoil', biome: 'desert', lvl: 16, hp: 420, xp: 165, def: 6, speed: 3, ai: 'orbit', keep: 6, group: [1, 2],
+  attacks: [hit(1500, { n: 4, arc: 18, dmg: 46, speed: 7.5, life: 1200, sprite: 'shard', color: '#a8fff0', ...broken })], loot: [gear(3, 4, 0.1), heal()], portal: ['foundry', 0.05] });
+enemy('sunpriest', { name: 'Priest of Noon', biome: 'desert', lvl: 18, hp: 560, xp: 220, def: 8, ai: 'orbit', keep: 7, group: [1, 2],
+  attacks: [hit(2200, { n: 8, arc: 360, dmg: 44, speed: 5.5, life: 1600, sprite: 'star', color: '#ffe060' }), hit(3200, { dmg: 70, bomb: true, life: 1200, radius: 2.2, color: '#ffd040' })], loot: [gear(3, 5, 0.12), heal(0.2)], portal: ['foundry', 0.12] });
 // --- Glasswood, level 20 ---------------------------------------------------
 enemy('flicker', { name: 'Flicker', biome: 'sprite', lvl: 20, hp: 420, xp: 180, speed: 4.6, ai: 'orbit', keep: 4, group: [2, 4],
   attacks: [hit(1100, { n: 2, arc: 30, dmg: 55, speed: 7, life: 1100, wave: 0.7, color: '#ff80e0' })], loot: [gear(3, 5, 0.06), pot('dex', 0.03), heal()] });
@@ -93,6 +107,8 @@ enemy('elderFlicker', { name: 'Elder Flicker', biome: 'sprite', lvl: 20, hp: 150
 enemy('treant', { name: 'Crystal Treant', biome: 'sprite', lvl: 20, hp: 2000, xp: 520, def: 16, size: 2, speed: 1.4, group: [1, 1],
   attacks: [hit(1500, { n: 5, arc: 40, dmg: 85, speed: 6, life: 1400, sprite: 'shard', size: 0.7, color: '#80ffd0' })],
   loot: [gear(4, 6, 0.09), pot('vit', 0.14), pot('def', 0.08), heal(0.2)], portal: ['glimmer', 0.08] });
+enemy('chimer', { name: 'Glass Chimer', biome: 'sprite', lvl: 20, hp: 780, xp: 260, def: 8, size: 1.3, speed: 1.8, ai: 'wander', group: [1, 2],
+  attacks: [hit(1900, { n: 10, arc: 360, dmg: 58, speed: 5, life: 1700, sprite: 'shard', color: '#c0ffff' }, { mode: 'spin', step: 18 })], loot: [gear(4, 5, 0.08), pot('wis', 0.05), heal()] });
 // --- Gourdmoor, level 20 -----------------------------------------------
 enemy('ghoul', { name: 'Moor Ghoul', biome: 'hallow', lvl: 20, hp: 560, xp: 180, speed: 3.6, group: [2, 4],
   attacks: [hit(1000, { dmg: 60, speed: 8, life: 550, sprite: 'slash', color: '#b0ff90' })], loot: [gear(3, 5, 0.06), pot('att', 0.03), heal()] });
@@ -105,6 +121,11 @@ enemy('horseman', { name: 'Headless Rider', biome: 'hallow', lvl: 20, hp: 1900, 
   attacks: [hit(1300, { n: 3, arc: 24, dmg: 88, speed: 8, life: 1000, sprite: 'fire', size: 0.7, color: '#ffa040' }), hit(3600, { n: 1, dmg: 120, bomb: true, life: 1100, radius: 2.6, color: '#ff7030' })],
   loot: [gear(4, 6, 0.09), pot('att', 0.14), pot('def', 0.1), heal(0.2)], portal: ['ossuary', 0.1] });
 
+enemy('wisp', { name: 'Lantern Wisp', biome: 'hallow', lvl: 20, hp: 380, xp: 180, speed: 4.4, ai: 'orbit', keep: 5, group: [2, 4],
+  attacks: [hit(1400, { dmg: 58, speed: 5, life: 1900, wave: 0.9, sprite: 'fire', color: '#90ffb0' })], loot: [gear(4, 5, 0.06), pot('spd', 0.03), heal()], portal: ['orchard', 0.03] });
+enemy('gourdling', { name: 'Gourd Tyrant', biome: 'hallow', lvl: 20, hp: 2100, xp: 540, def: 18, size: 2, speed: 1.8, group: [1, 1],
+  attacks: [hit(1700, { n: 6, arc: 50, dmg: 82, speed: 6, life: 1500, sprite: 'ball', size: 0.7, color: '#ffa040' }), hit(3000, { n: 4, arc: 360, dmg: 70, speed: 4, life: 2200, sprite: 'fire', size: 0.7, color: '#a0ff70' }, { mode: 'spin', step: 40 })],
+  loot: [gear(4, 6, 0.09), pot('vit', 0.12), pot('hp', 0.03), heal(0.2)], portal: ['orchard', 0.16] });
 // --- Beacon guardians -------------------------------------------------------
 const guardian = (key, name, lvl, hp, dmg, color, tiers) => enemy(key, { name, lvl, hp, xp: hp / 3, def: lvl / 2, size: 1.8, sprite: 'guardian', tint: color, role: 'guardian', ai: 'still', speed: 0, group: [1, 1], score: 40,
   attacks: [hit(1500, { n: 5, arc: 60, dmg, speed: 6, life: 1500, color, sprite: 'shard' }), hit(2600, { n: 10, arc: 360, dmg: dmg * 0.8 | 0, speed: 4, life: 1900, sprite: 'ball', color }, { mode: 'spin', step: 18 })],
@@ -122,6 +143,9 @@ enemy('lich', { name: 'Gravecaller Lich', role: 'hero', lvl: 11, hp: 4500, xp: 9
 enemy('colossus', { name: 'Buried Colossus', role: 'hero', lvl: 17, hp: 9000, xp: 1800, def: 20, size: 2.6, speed: 1.2, group: [1, 1], score: 60,
   attacks: [hit(1800, { n: 9, arc: 120, dmg: 60, speed: 5.5, life: 1700, sprite: 'rockshot', size: 0.8, color: '#f0c080' }), hit(2600, { dmg: 95, bomb: true, life: 1200, radius: 2.8, color: '#e0a050' })],
   spawn: { key: 'scarab', n: 2, every: 9000, max: 4 }, loot: [gear(3, 5, 0.9), pot('any', 0.5), heal(0.6)] });
+enemy('roc', { name: 'Harrow, the Long Wind', role: 'hero', lvl: 12, hp: 5200, xp: 1000, def: 8, size: 2.6, speed: 3.4, ai: 'orbit', keep: 5, group: [1, 1], score: 60,
+  attacks: [hit(1000, { n: 3, arc: 26, dmg: 40, speed: 8, life: 1300, sprite: 'shard', size: 0.6, color: '#d8ecff' }), hit(3200, { n: 5, arc: 360, dmg: 38, speed: 5, life: 2000, wave: 1.2, color: '#a0d0ff', ...slow }, { mode: 'spin', step: 30 })],
+  spawn: { key: 'kite', n: 2, every: 9000, max: 4 }, loot: [gear(2, 4, 0.9), pot('spd', 0.35), ut('feather', 0.03), heal(0.6)] });
 // --- Encounter ----------------------------------------------------------------
 enemy('prismTitan', { name: 'The Shard Titan', role: 'encounter', lvl: 20, hp: 22000, xp: 4000, def: 22, size: 3.4, group: [1, 1], score: 160, ai: 'still', speed: 0, sight: 14,
   phases: [
@@ -130,6 +154,14 @@ enemy('prismTitan', { name: 'The Shard Titan', role: 'encounter', lvl: 20, hp: 2
     { at: 0.25, say: 'SHATTER. SHATTER. SHATTER.', ai: 'chase', speed: 2.2, attacks: [hit(700, { n: 16, arc: 360, dmg: 72, speed: 5.5, life: 2000, sprite: 'shard', size: 0.7, color: '#ffe080' }, { mode: 'spin', step: 11 })] },
   ],
   loot: [gear(5, 6, 0.8), pot('any', 1), pot('any', 0.6), pot('hp', 0.2), ut('prism', 0.03), heal(1)] });
+
+enemy('bellmother', { name: 'The Bellmother', role: 'encounter', lvl: 20, hp: 24000, xp: 4200, def: 20, size: 3.2, group: [1, 1], score: 160, ai: 'orbit', keep: 5, speed: 1.6, sight: 14,
+  phases: [
+    { at: 1, say: 'One toll for the living.', attacks: [hit(1700, { n: 20, arc: 360, dmg: 66, speed: 4, life: 2800, sprite: 'ball', color: '#ffd890' }), hit(1300, { n: 3, arc: 14, dmg: 85, speed: 8, life: 1500, color: '#fff0c0' })] },
+    { at: 0.6, say: 'Two for the dead.', attacks: [hit(850, { n: 2, arc: 360, dmg: 75, speed: 5.5, life: 2200, wave: 1.4, sprite: 'star', color: '#ffb060' }, { mode: 'spin', step: 37 }), hit(2400, { dmg: 125, bomb: true, life: 1100, radius: 3, color: '#ffc060', ...daze })] },
+    { at: 0.25, say: 'None for you.', ai: 'chase', speed: 2.6, attacks: [hit(1100, { n: 24, arc: 360, dmg: 70, speed: 6, life: 1900, sprite: 'ball', color: '#ffffff' }, { mode: 'spin', step: 7 }), hit(900, { n: 5, arc: 70, dmg: 80, speed: 7, life: 1300, sprite: 'fire', color: '#ff9050' })] },
+  ],
+  loot: [gear(5, 6, 0.8), pot('any', 1), pot('any', 0.6), pot('mp', 0.25), ut('bell', 0.03), heal(1)] });
 
 // --- Smugglers' Grotto ----------------------------------------------------------------
 enemy('caveBat', { name: 'Cave Bat', lvl: 3, hp: 40, xp: 12, speed: 4.4, group: [2, 4], attacks: [hit(1200, { dmg: 9, speed: 6, life: 500, sprite: 'slash', color: '#d0b0ff' })], loot: [heal()] });
@@ -160,6 +192,36 @@ enemy('varn', { name: 'Varn the Unburied', role: 'boss', lvl: 20, hp: 16000, xp:
     { at: 0.25, say: 'Come down here with me.', ai: 'charge', speed: 3, attacks: [hit(800, { n: 9, arc: 140, dmg: 80, speed: 6.5, life: 1300, sprite: 'fire', color: '#a0ffe0' })] },
   ],
   loot: [gear(4, 6, 0.9), pot('wis', 1), pot('att', 0.4), ut('bell', 0.05), heal(1)] });
+// --- The Mulch Cellar ---------------------------------------------------------------------
+enemy('grub', { name: 'Fat Grub', lvl: 7, hp: 150, xp: 30, speed: 1.8, group: [2, 4], attacks: [hit(1500, { n: 2, arc: 30, dmg: 17, speed: 5, life: 900, sprite: 'ball', color: '#e8f0a0' })], loot: [heal()] });
+enemy('mulchling', { name: 'Mulchling', lvl: 8, hp: 200, xp: 42, def: 3, speed: 2.8, group: [2, 3], attacks: [hit(1200, { n: 3, arc: 36, dmg: 20, speed: 6.5, life: 700, sprite: 'rockshot', color: '#a08050' })], loot: [gear(1, 3, 0.12), heal()] });
+enemy('mulch', { name: 'Old Mother Mulch', role: 'boss', lvl: 9, hp: 3800, xp: 700, def: 6, size: 2.6, speed: 1.4, group: [1, 1],
+  phases: [
+    { at: 1, say: 'Sit. Stay. Decompose.', attacks: [hit(1500, { n: 8, arc: 360, dmg: 24, speed: 4, life: 1900, sprite: 'ball', color: '#c8e070', ...slow }), hit(1900, { n: 4, arc: 50, dmg: 28, speed: 6, life: 1400, sprite: 'rockshot', color: '#b08850' })], spawn: { key: 'grub', n: 2, every: 7000, max: 6 } },
+    { at: 0.5, say: 'Everything feeds the garden.', ai: 'still', attacks: [hit(480, { n: 3, arc: 360, dmg: 24, speed: 4.5, life: 2100, sprite: 'ball', color: '#90c050' }, { mode: 'spin', step: 16 }), hit(2300, { dmg: 40, bomb: true, life: 1200, radius: 2.4, color: '#a0d060' })] },
+  ],
+  loot: [gear(2, 4, 1), gear(2, 4, 0.6), pot('vit', 0.4), pot('any', 0.3), ut('rootOrb', 0.04), ut('bark', 0.03), heal(1)] });
+// --- The Brass Foundry ----------------------------------------------------------------------
+enemy('cog', { name: 'Loose Cog', lvl: 16, hp: 280, xp: 90, def: 10, speed: 4.4, ai: 'charge', group: [2, 4], attacks: [hit(1500, { n: 4, arc: 360, dmg: 40, speed: 6, life: 900, sprite: 'star', color: '#ffd070' })], loot: [heal()] });
+enemy('automaton', { name: 'Shift Worker', lvl: 17, hp: 700, xp: 190, def: 18, size: 1.2, speed: 2.2, group: [1, 3], attacks: [hit(1500, { n: 5, arc: 44, dmg: 50, speed: 7, life: 1100, sprite: 'bolt', color: '#ff9a50' })], loot: [gear(3, 5, 0.1), heal()] });
+enemy('furnace', { name: 'Walking Furnace', lvl: 18, hp: 1100, xp: 260, def: 14, size: 1.5, speed: 1.4, group: [1, 1], attacks: [hit(900, { n: 2, arc: 20, dmg: 52, speed: 5, life: 1400, sprite: 'fire', size: 0.7, color: '#ff6a30' }), hit(3000, { dmg: 80, bomb: true, life: 1100, radius: 2.4, color: '#ff8040' })], loot: [gear(3, 5, 0.12), heal(0.2)] });
+enemy('overseer', { name: 'Overseer Clank', role: 'boss', lvl: 18, hp: 11000, xp: 2200, def: 20, size: 2.6, speed: 2, group: [1, 1],
+  phases: [
+    { at: 1, say: 'You are not on the schedule.', attacks: [hit(1100, { n: 5, arc: 40, dmg: 56, speed: 7.5, life: 1500, color: '#ffc060' }), hit(2600, { n: 12, arc: 360, dmg: 48, speed: 4.5, life: 2200, sprite: 'star', color: '#ffe0a0' })], spawn: { key: 'cog', n: 2, every: 7000, max: 6 } },
+    { at: 0.65, say: 'Productivity must resume.', ai: 'still', attacks: [hit(230, { n: 2, arc: 360, dmg: 52, speed: 5.5, life: 2300, sprite: 'ball', color: '#ff9050' }, { mode: 'spin', step: 11 }), hit(2000, { dmg: 95, bomb: true, life: 1000, radius: 2.8, color: '#ff6030' })] },
+    { at: 0.3, say: 'OVERTIME. OVERTIME. OVERTIME.', ai: 'charge', speed: 3, attacks: [hit(650, { n: 7, arc: 90, dmg: 58, speed: 7, life: 1300, sprite: 'fire', color: '#ff7040' })] },
+  ],
+  loot: [gear(4, 5, 1), gear(3, 6, 0.6), pot('def', 0.7), pot('dex', 0.4), ut('sparkgun', 0.05), heal(1)] });
+// --- The Midnight Orchard -------------------------------------------------------------------
+enemy('crow', { name: 'Orchard Crow', lvl: 20, hp: 360, xp: 140, speed: 4.8, ai: 'orbit', keep: 4, group: [3, 5], attacks: [hit(1300, { dmg: 62, speed: 8.5, life: 900, sprite: 'shard', color: '#b0a0ff' })], loot: [heal()] });
+enemy('reaper', { name: 'Fruit Reaper', lvl: 20, hp: 1200, xp: 320, def: 14, size: 1.4, speed: 3.2, ai: 'charge', group: [1, 2], attacks: [hit(1300, { n: 7, arc: 120, dmg: 74, speed: 7, life: 750, sprite: 'slash', size: 0.7, color: '#c0ffd0' })], loot: [gear(4, 6, 0.1), heal(0.2)] });
+enemy('widow', { name: 'The Lantern Widow', role: 'boss', lvl: 20, hp: 18000, xp: 3800, def: 16, size: 2.8, speed: 3, group: [1, 1],
+  phases: [
+    { at: 1, say: 'Did you bring him back?', ai: 'orbit', keep: 6, attacks: [hit(1200, { n: 4, arc: 30, dmg: 80, speed: 7, life: 1700, wave: 0.8, sprite: 'fire', color: '#90ffc0' }), hit(2700, { n: 16, arc: 360, dmg: 66, speed: 4.2, life: 2500, sprite: 'ball', color: '#d0b0ff' })], spawn: { key: 'wisp', n: 2, every: 8000, max: 5 } },
+    { at: 0.6, say: 'Then you will do.', ai: 'still', attacks: [hit(340, { n: 4, arc: 360, dmg: 70, speed: 5, life: 2500, sprite: 'fire', color: '#70ffb0' }, { mode: 'spin', step: 13 }), hit(1800, { n: 3, arc: 12, dmg: 95, speed: 9.5, life: 1300, sprite: 'shard', color: '#ffffff', ...quiet })] },
+    { at: 0.25, say: 'Put out the lights.', ai: 'chase', speed: 3.4, attacks: [hit(800, { n: 9, arc: 100, dmg: 82, speed: 6.5, life: 1500, wave: 0.5, sprite: 'fire', color: '#e0a0ff' }), hit(2100, { dmg: 130, bomb: true, life: 950, radius: 3, color: '#a070ff' })] },
+  ],
+  loot: [gear(5, 6, 0.9), pot('spd', 1), pot('hp', 0.25), pot('mp', 0.25), ut('needle', 0.05), heal(1)] });
 // --- Castle ------------------------------------------------------------------------
 enemy('castleGuard', { name: 'Castle Halberdier', lvl: 20, hp: 1200, xp: 300, def: 22, size: 1.2, speed: 3, group: [2, 3], attacks: [hit(1100, { n: 3, arc: 24, dmg: 72, speed: 8, life: 700, sprite: 'slash', color: '#ffc0c0' })], loot: [gear(4, 5, 0.1), heal()] });
 enemy('castleMage', { name: 'Castle Warlock', lvl: 20, hp: 900, xp: 300, def: 8, size: 1.2, ai: 'orbit', keep: 7, group: [1, 2], attacks: [hit(1700, { n: 5, arc: 40, dmg: 68, speed: 6.5, life: 1600, color: '#ff70a0', ...daze })], loot: [gear(4, 5, 0.1), heal()] });
@@ -192,5 +254,8 @@ export const DUNGEONS = {
   grotto: { name: "Smugglers' Grotto", boss: 'captain', mobs: ['pirate', 'gunner', 'caveBat', 'brawler'], per: [3, 6], floor: 'CAVE', wall: 'CAVE_WALL', prop: 'BARREL', rooms: 6 },
   glimmer: { name: 'The Glimmerdeep', boss: 'spriteQueen', mobs: ['mote', 'flicker', 'spriteArcher'], per: [4, 7], floor: 'DREAM', wall: null, prop: 'CRYSTAL', rooms: 7 },
   ossuary: { name: 'The Sunken Ossuary', boss: 'varn', mobs: ['bones', 'mummy', 'lairKnight', 'ghoul'], per: [4, 7], floor: 'CRYPT', wall: 'CRYPT_WALL', prop: 'GRAVE', rooms: 8 },
+  cellar: { name: 'The Mulch Cellar', boss: 'mulch', mobs: ['grub', 'mulchling', 'sporecap', 'beetle'], per: [3, 6], floor: 'LOAM', wall: 'LOAM_WALL', prop: 'MUSHROOM', rooms: 6 },
+  foundry: { name: 'The Brass Foundry', boss: 'overseer', mobs: ['cog', 'automaton', 'furnace'], per: [3, 6], floor: 'BRASS', wall: 'BRASS_WALL', prop: 'GEAR', rooms: 7 },
+  orchard: { name: 'The Midnight Orchard', boss: 'widow', mobs: ['crow', 'reaper', 'wisp', 'jackling'], per: [4, 7], floor: 'ORCHARD', wall: 'ORCHARD_WALL', prop: 'LANTERN', rooms: 8 },
 };
 export const PORTAL_KEYS = ['realm', 'hearth', ...Object.keys(DUNGEONS), 'castle'];

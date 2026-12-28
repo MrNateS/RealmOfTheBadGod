@@ -11,12 +11,12 @@ export const REALM_CAP = 85;
 export const MAX_LEVEL = 20;
 export const MAX_POTS = 6;
 export const VAULT_SIZE = 16;
-export const CHAR_SLOTS = 2;
+export const CHAR_SLOTS = 3;
 export const CLOSE_MS = 120000;    // realm closing countdown
 export const MAX_REWIND_MS = 500;  // how far behind the server a browser may be
 export const PLAYER_GRACE_MS = 2500;  // no damage right after arriving
 
-export const KIND = { PLAYER: 0, ENEMY: 1, PORTAL: 2, BAG: 3 };
+export const KIND = { PLAYER: 0, ENEMY: 1, PORTAL: 2, BAG: 3, DEVICE: 4 };
 
 // Status effects, one bit each.
 export const FX = {
@@ -29,6 +29,9 @@ export const FX_NAMES = {
 };
 
 // One-off visual events.
-export const VFX = { HEAL: 1, BUFF: 2, BLAST: 3, TELEPORT: 4, LEVEL: 5, DEATH: 6 };
+export const VFX = { HEAL: 1, BUFF: 2, BLAST: 3, TELEPORT: 4, LEVEL: 5, DEATH: 6, GUARD: 7 };
+
+// Things players place on the ground, by type.
+export const DEVICE = { SENTRY: 0, CLOUD: 1 };
 
 export const BAG = { PLAIN: 0, FINE: 1, ESSENCE: 2, RELIC: 3 };

@@ -98,8 +98,8 @@ function realm(seed) {
   for (const b of m.beacons) disc(m, b.x, b.y, 5, (i) => { m.tiles[i] = T.ROAD; m.props[i] = 0; });
 
   // Set pieces where Heroes live.
-  const rand = rng(seed ^ 0x5e7), spots = { lich: [T.PLAINS, T.HALLOW], colossus: [T.DESERT] };
-  for (const [hero, count] of [['lich', 3], ['colossus', 3]]) {
+  const rand = rng(seed ^ 0x5e7), spots = { lich: [T.PLAINS, T.HALLOW], colossus: [T.DESERT], roc: [T.PLAINS] };
+  for (const [hero, count] of [['lich', 3], ['colossus', 3], ['roc', 2]]) {
     for (let tries = 0, placed = 0; tries < 4000 && placed < count; tries++) {
       const x = 20 + Math.floor(rand() * (S - 40)), y = 20 + Math.floor(rand() * (S - 40));
       const ok = [[0, 0], [8, 0], [-8, 0], [0, 8], [0, -8]].every(([i, j]) => spots[hero].includes(m.tiles[(y + j) * S + x + i]));
@@ -111,6 +111,9 @@ function realm(seed) {
         if (hero === 'lich') {
           m.tiles[i] = T.RUIN;
           m.props[i] = ax % 3 === 0 && ay % 3 === 0 && ax + ay > 6 ? P.GRAVE : 0;
+        } else if (hero === 'roc') {
+          m.tiles[i] = ax * ax + ay * ay > 50 ? T.DESERT : T.PLAINS;   // a ring of trampled grass
+          m.props[i] = ax === 6 && ay === 6 ? P.ROCK : 0;
         } else if (Math.max(ax, ay) <= 8) {
           m.props[i] = ax === 4 && ay === 4 ? P.PILLAR : 0;
           m.tiles[i] = Math.max(ax, ay) === 7 && ax > 2 && ay > 2 ? T.RUIN_WALL : T.RUIN;

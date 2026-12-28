@@ -11,14 +11,14 @@ import { readFrame, writeInput, Writer, packAngle } from '../shared/protocol.js'
 import { attackRate, moveSpeed } from '../shared/stats.js';
 import { KIND } from '../shared/constants.js';
 
-const CLASSES = ['wizard', 'priest', 'warrior'];
+const CLASSES = ['wizard', 'priest', 'warrior', 'tinker', 'duelist', 'witch'];
 const maps = new Map();
 const mapFor = (kind, seed) => { const k = kind + seed; if (!maps.has(k)) maps.set(k, generate(kind, seed)); return maps.get(k); };
 const letters = (n) => { let s = ''; do { s += String.fromCharCode(97 + n % 26); n = Math.floor(n / 26); } while (n); return s; };
 
 class Bot {
   constructor(i, url, crowd, tally) {
-    Object.assign(this, { i, crowd, tally, w: new Writer(64), ents: new Map(), max: null, dir: Math.random() * 6.28, lastShot: 0, cls: CLASSES[i % 3] });
+    Object.assign(this, { i, crowd, tally, w: new Writer(64), ents: new Map(), max: null, dir: Math.random() * 6.28, lastShot: 0, cls: CLASSES[i % 6] });
     this.ws = new WebSocket(url, { perMessageDeflate: false }); this.ws.binaryType = 'nodebuffer';
     this.ws.on('open', () => this.send({ t: 'login' }));
     this.ws.on('message', (d, bin) => { tally.down += d.length + (d.length < 126 ? 2 : 4); tally.frames++; if (bin) this.frame(d); else this.json(JSON.parse(d)); });
@@ -57,7 +57,7 @@ class Bot {
     const [nx, ny] = slide(this.map, this.x, this.y, Math.cos(this.dir) * speed, Math.sin(this.dir) * speed); if (nx === this.x && ny === this.y) this.dir = Math.random() * 6.28;
     if (canStand(this.map, nx, ny)) { this.x = nx; this.y = ny; }
     const shots = []; const gap = 1000 / attackRate(this.max[5]);
-    if (target && t - this.lastShot >= gap) { this.lastShot = t; shots.push({ t, angle: packAngle(Math.atan2(target.y - this.y, target.x - this.x)) }); this.tally.shots++; }
+    if (target && t - this.lastShot >= gap) { this.lastShot = t; shots.push({ t, angle: packAngle(Math.atan2(target.y - this.y, target.x - this.x)) }); this.tally.shots++; if (Math.random() < 0.08) this.send({ t: 'ability', x: target.x, y: target.y }); }
     if (this.ws.readyState === 1) { const b = writeInput(this.w, t, this.x, this.y, shots); this.tally.up += b.length + 6; this.ws.send(b); }
   }
 }

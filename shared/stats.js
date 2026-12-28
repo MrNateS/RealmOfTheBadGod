@@ -26,6 +26,27 @@ export const CLASSES = {
     at20: [690, 190, 52, 10, 34, 34, 48, 28],
     cap: [800, 260, 74, 30, 48, 52, 72, 46],
   },
+  tinker: {
+    name: 'Tinker', weapon: 'crossbow', ability: 'gadget', armor: 'leather',
+    blurb: 'Builds sentries that shoot for the whole group.',
+    base: [130, 100, 12, 0, 11, 11, 11, 12],
+    at20: [600, 260, 46, 8, 38, 38, 32, 40],
+    cap: [710, 350, 66, 28, 54, 58, 50, 62],
+  },
+  duelist: {
+    name: 'Duelist', weapon: 'rapier', ability: 'guard', armor: 'leather',
+    blurb: 'Fast and close. Blocks a volley, then throws it back.',
+    base: [150, 90, 13, 0, 13, 13, 11, 9],
+    at20: [620, 200, 48, 8, 46, 46, 34, 28],
+    cap: [730, 270, 70, 28, 66, 70, 52, 46],
+  },
+  witch: {
+    name: 'Witch', weapon: 'orb', ability: 'flask', armor: 'robe',
+    blurb: 'Slow heavy orbs, and clouds that burn and slow.',
+    base: [105, 120, 13, 0, 10, 10, 12, 14],
+    at20: [545, 330, 50, 5, 34, 36, 28, 50],
+    cap: [645, 430, 72, 24, 50, 56, 44, 72],
+  },
 };
 export const CLASS_KEYS = Object.keys(CLASSES);
 

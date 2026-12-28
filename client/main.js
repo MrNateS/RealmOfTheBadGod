@@ -1,7 +1,8 @@
 import { Renderer } from './render.js';
 import { ClientWorld } from './world.js';
 import { UI, $ } from './ui.js';
-import { KIND, FX, FX_NAMES, VFX, VIEW_R } from '../shared/constants.js';
+import { KIND, DEVICE, FX, FX_NAMES, VFX, VIEW_R } from '../shared/constants.js';
+import * as sfx from './sound.js';
 import { PORTAL_KEYS } from '../shared/enemies.js';
 import { CLASS_KEYS } from '../shared/stats.js';
 
@@ -30,21 +31,25 @@ const on = {
   world(m) {
     world = new ClientWorld(m, stats, onEvent); quest = null;
     if (!world.ok) { kicked = true; ws.close(); return ui.notice('This page is out of date', 'The game was updated. Reload to get the new version.', 'Reload', () => location.reload()); }
-    view.setMap(world.map); ui.setWorld(world); ui.setScore(m.score, m.closing, m.kind); ui.setBoss(null); ui.setBag(null); ui.hideMenu();
+    sfx.play('warp'); view.setMap(world.map); ui.setWorld(world); ui.setScore(m.score, m.closing, m.kind); ui.setBoss(null); ui.setBag(null); ui.hideMenu();
   },
   stats(m) { Object.assign(stats, m); cls = m.cls; ui.setStats(m, name, cls); },
   inv(m) { stats.weapon = m.equip[0]; stats.equip = m.equip; ui.setInv(m); },
-  bag(m) { ui.setBag(m.items); },
+  bag(m) { if (m.items && !ui.bag) sfx.play('loot'); ui.setBag(m.items); },
   pos(m) { if (world) { world.x = m.x; world.y = m.y; } },
   score(m) { ui.setScore(m.pct, m.closing, 'realm'); },
   beacon(m) { if (world) world.on[m.i] = true; },
   boss(m) { ui.setBoss(m.b); },
   quest(m) { quest = m.q; },
   chat(m) { ui.log(m); if (m.id && world) { const e = world.ents.get(m.id); if (e) { e.said = m.text; e.saidAt = performance.now(); } } },
-  death(m) { world = null; ui.death(m, () => send({ t: 'lobby' })); },
+  death(m) { world = null; sfx.play('dead'); ui.death(m, () => send({ t: 'lobby' })); },
 };
 function receive(m) { on[m.t]?.(m); }
-function onEvent(kind, n) { if (kind === 'hurt') view.shake = Math.min(1, view.shake + 0.15 + n / (stats.max?.[0] ?? 500)); }
+const VFX_SOUND = { [VFX.HEAL]: 'heal', [VFX.BUFF]: 'buff', [VFX.TELEPORT]: 'warp', [VFX.LEVEL]: 'level', [VFX.DEATH]: 'pop', [VFX.GUARD]: 'guard' };
+function onEvent(kind, n, at) {
+  const near = at && world ? Math.max(0, 1 - Math.hypot(at.x - world.x, at.y - world.y) / 18) : 1;
+  if (kind === 'vfx') { if (VFX_SOUND[n]) sfx.play(VFX_SOUND[n], near); } else sfx.play(kind, near, n);
+  if (kind === 'hurt') view.shake = Math.min(1, view.shake + 0.15 + n / (stats.max?.[0] ?? 500)); }
 
 // ---------------------------------------------------------------- controls ---
 const keys = new Set(); const mouse = { x: innerWidth / 2, y: 0, down: false, skill: false }; let auto = false;
@@ -60,6 +65,7 @@ addEventListener('keydown', (e) => {
     case 'KeyV': send({ t: 'pot', k: 'mp' }); break;
     case 'KeyM': ui.toggleMap(); break;
     case 'KeyI': auto = !auto; ui.log({ kind: 'info', text: auto ? 'Always shooting. Press I to stop.' : 'Hold the mouse button to shoot.' }); break;
+    case 'KeyN': ui.log({ kind: 'info', text: sfx.toggle() ? 'Sound on.' : 'Sound off. Press N to turn it on.' }); break;
     case 'KeyZ': view.yaw = 0; break;
     case 'Space': dash(); break;
     case 'KeyR': if (portal) send({ t: 'enter', id: portal.id }); break;
@@ -83,7 +89,7 @@ function heading() {
 /** Dash the way you are walking, or toward the cursor when standing still. */
 function dash() {
   let [x, y] = heading(); if (!x && !y) { const [ax, ay] = view.pick(mouse.x, mouse.y); x = ax - world.x; y = ay - world.y; }
-  if (world.dash(performance.now(), x, y)) send({ t: 'dash' });
+  if (world.dash(performance.now(), x, y)) { send({ t: 'dash' }); sfx.play('dash'); }
 }
 let skillAt = 0;
 function skill() { const now = performance.now(); if (!world || now - skillAt < 250) return; skillAt = now; const [x, y] = view.pick(mouse.x, mouse.y); send({ t: 'ability', x, y }); }
@@ -91,7 +97,7 @@ function skill() { const now = performance.now(); if (!world || now - skillAt < 
 // ----------------------------------------------------------------- drawing ---
 let portal = null;
 const BAGS = ['bagPlain', 'bagFine', 'bagEssence', 'bagRelic'];
-const PORTAL_TINT = { realm: '#ffffff', hearth: '#ffd98a', grotto: '#c99a6a', glimmer: '#ffb0f0', ossuary: '#9fd8c8', castle: '#ff8a7a' };
+const PORTAL_TINT = { realm: '#ffffff', hearth: '#ffd98a', grotto: '#c99a6a', glimmer: '#ffb0f0', ossuary: '#9fd8c8', cellar: '#a8d070', foundry: '#ffc070', orchard: '#a0a8ff', castle: '#ff8a7a' };
 
 function figure(e, sprite, size, now, tint) {
   const moving = e.moving, step = Math.sin(e.walk * 1.6);
@@ -126,14 +132,17 @@ export function draw(now) {
     if (e.kind === KIND.ENEMY) { figure(e, e.def.sprite ?? e.def.key, e.def.size, now, e.def.tint); people.push(e); }
     else if (e.kind === KIND.PLAYER) { e.aim = e.fire === 255 ? e.aim : e.fire / 256 * Math.PI * 2; figure(e, CLASS_KEYS[e.type], 1, now); people.push(e); }
     else if (e.kind === KIND.PORTAL) { const d = (e.x - W.x) ** 2 + (e.y - W.y) ** 2; if (d < nd) { nd = d; near = e; } view.shadow(e.x, e.y, 1.6); view.stand('portal', e.x, e.y, 1.7 + Math.sin(now / 300) * 0.05, { tint: PORTAL_TINT[PORTAL_KEYS[e.type]] }); people.push(e); }
-    else { view.shadow(e.x, e.y, 0.7); view.stand(BAGS[e.type], e.x, e.y, 0.7 + (e.type === 3 ? Math.sin(now / 150) * 0.06 : 0)); }
+    else if (e.kind === KIND.DEVICE) {
+      if (e.type === DEVICE.SENTRY) { view.shadow(e.x, e.y, 0.9); view.stand('sentry', e.x, e.y, 0.95); continue; }
+      const r = e.hp * 255 / 40; view.disc(e.x, e.y, r, '#6a2f8f', 0.28); for (let i = 0; i < 9; i++) { const a = i * 2.4 + now / 1400, d = r * (0.25 + (i % 4) * 0.22); view.disc(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, 0.7 + Math.sin(now / 300 + i) * 0.15, i % 2 ? '#a45fd0' : '#58c070', 0.22); }
+    } else { view.shadow(e.x, e.y, 0.7); view.stand(BAGS[e.type], e.x, e.y, 0.7 + (e.type === 3 ? Math.sin(now / 150) * 0.06 : 0)); }
   }
   for (const p of W.trail) view.stand(cls, p.x, p.y, 1, { flip: W.face < 0, tint: '#a8d8ff', alpha: 0.45 * (1 - (now - p.at) / 260) });
   W.moving = mx || my; figure(W, cls, 1, now);
   portal = near; ui.prompt(near);
   for (const q of W.shots) view.shot(q.sprite, q.px, q.py, q.size * 1.35, q.sprite === 'star' || q.sprite === 'rockshot' ? now / 120 : q.g, q.color);
   for (const v of W.vfx) {
-    const k = (now - v.at) / 700, col = { [VFX.HEAL]: '#8ff08a', [VFX.BUFF]: '#ffc04a', [VFX.TELEPORT]: '#8fdcff', [VFX.LEVEL]: '#ffe27a', [VFX.DEATH]: '#e8e0ff' }[v.type] ?? '#ffffff';
+    const k = (now - v.at) / 700, col = { [VFX.HEAL]: '#8ff08a', [VFX.BUFF]: '#ffc04a', [VFX.TELEPORT]: '#8fdcff', [VFX.LEVEL]: '#ffe27a', [VFX.GUARD]: '#dff4ff', [VFX.DEATH]: '#e8e0ff' }[v.type] ?? '#ffffff';
     if (v.type === VFX.HEAL || v.type === VFX.BUFF) view.disc(v.x, v.y, v.r * Math.min(1, k * 2.5), col, 0.3 * (1 - k));
     const n = v.type === VFX.DEATH ? 9 : 14; for (let i = 0; i < n; i++) { const a = i * 2.4, d = v.r * k * (v.type === VFX.DEATH ? 0.9 : 1) * (0.6 + (i % 3) * 0.25); view.spark(v.x + Math.cos(a) * d, v.y + Math.sin(a) * d, 0.3 + k * (1 + (i % 4) * 0.4), 0.14, col, 1 - k); }
   }

@@ -1,4 +1,4 @@
-import { KIND, FX, VFX, BAG, MAX_LEVEL, MAX_POTS, MAX_REWIND_MS, SIM_MS, PLAYER_GRACE_MS, DASH } from '../shared/constants.js';
+import { KIND, DEVICE, FX, VFX, BAG, MAX_LEVEL, MAX_POTS, MAX_REWIND_MS, SIM_MS, PLAYER_GRACE_MS, DASH } from '../shared/constants.js';
 import { CLASSES, CLASS_KEYS, STATS, statsAtLevel, xpForLevel, XP_PER_FAME, damageMult, damageTaken, moveSpeed, attackRate, hpRegen, mpRegen, combatTrigger, combatMs } from '../shared/stats.js';
 import { ITEMS, HP_POT, MP_POT, SPELL_SHOT, byKind, canEquip } from '../shared/items.js';
 import { TILES, canStand, tileAt } from '../shared/tiles.js';
@@ -79,7 +79,7 @@ export class Player {
   enter(world, x, y) {
     if (this.world) this.world.removeEnt(this);
     this.gone = false; this.x = x; this.y = y; this.known.clear(); this.hitBy = new Set(); this.hits.length = 0;
-    this.sentAt = 0; this.sentSelf = -1; this.bag = null; this.bagRev = 0; this.quest = undefined; this.bossId = 0; this.lastShot = 0;
+    this.sentAt = 0; this.sentSelf = -1; this.bag = null; this.bagRev = 0; this.quest = undefined; this.bossId = 0; this.lastShot = 0; this.guard = null;
     this.viewT = this.game.now; this.credit = 1; this.safeUntil = this.game.now + PLAYER_GRACE_MS;
     world.addEnt(this); world.players.set(this.id, this);
     this.send({ t: 'world', kind: world.kind, seed: world.seed, name: world.name, sum: world.map.sum, you: this.id, x, y, now: this.game.now,
@@ -121,6 +121,7 @@ export class Player {
   step(now) {
     // A silent browser cannot dodge by going quiet: its view is dragged along behind the server.
     if (now - this.viewT > MAX_REWIND_MS) { const t0 = this.viewT; this.viewT = now - MAX_REWIND_MS; this.world.hitTest(this, t0, this.viewT, this.x, this.y); if (this.gone) return; }
+    if (this.guard && now >= this.guard.until) this.release();
     if (this.fxUntil.size) for (const [bit, until] of this.fxUntil) if (now >= until) { this.fxUntil.delete(bit); this.fx &= ~bit; }
     const dt = SIM_MS / 1000, slow = this.fx & FX.COMBAT ? 0.5 : 1;
     if (!(this.fx & FX.SICK)) this.hp = Math.min(this.max[0], this.hp + (hpRegen(this.max[6]) * slow + (this.fx & FX.HEALING ? 20 : 0) + (this.world.safe ? 60 : 0)) * dt);
@@ -161,6 +162,7 @@ export class Player {
   hurt(a, by) {
     const now = this.game.now;
     if (this.gone || now < this.safeUntil || this.world.safe) return;
+    if (this.guard) { this.blocked++; return; }
     const def = this.max[3], amt = Math.round(damageTaken(a.dmg, def, a.pierce, this.fx));
     if (amt > combatTrigger(def)) this.addFx(FX.COMBAT, combatMs(this.max[6]));
     if (a.fx) this.addFx(a.fx, a.fxMs);
@@ -180,6 +182,13 @@ export class Player {
   }
 
   // ------------------------------------------------------------- actions ---
+  /** End a duelist's guard: everything blocked comes back as a burst. */
+  release() {
+    const { min, max, wis } = this.guard, more = 1 + 0.3 * Math.min(8, this.blocked); this.guard = null;
+    if (this.gone || this.world.safe) return;
+    this.world.addPlayerShots(this, { ...SPELL_SHOT, n: 16, min, max }, this.x, this.y, 0, this.game.now, wis * more);
+    this.world.newVolleys.push({ a: { id: SPELL_VOLLEY }, x: this.x, y: this.y, pa: 0, t: this.game.now });
+  }
   /** Allow one burst of extra distance. The browser does the moving; input() still checks it. */
   dash() {
     const now = this.game.now;
@@ -201,6 +210,14 @@ export class Player {
     } else if (it.heal) {
       for (const p of w.playersNear(this.x, this.y, it.radius)) p.heal(it.heal * wis);
       w.vfx(VFX.HEAL, this.x, this.y, it.radius);
+    } else if (it.sentry) {
+      w.spawnDevice(DEVICE.SENTRY, this, this.x, this.y, it.sentry.ms, { ...it.sentry, mult: wis });
+    } else if (it.cloud) {
+      const d = Math.sqrt(dist2(x, y, this.x, this.y)), f = d > 9 ? 9 / d : 1;
+      w.spawnDevice(DEVICE.CLOUD, this, this.x + (x - this.x) * f, this.y + (y - this.y) * f, it.cloud.ms, { radius: it.cloud.radius, dmg: it.cloud.dmg * wis, hpByte: Math.round(it.cloud.radius * 40) });
+    } else if (it.guard) {
+      this.guard = { ...it.guard, wis, until: now + it.guard.ms }; this.blocked = 0; this.addFx(FX.INVULN, it.guard.ms);
+      w.vfx(VFX.GUARD, this.x, this.y, 1.2);
     } else if (it.buffMs) {
       for (const p of w.playersNear(this.x, this.y, it.radius)) { p.addFx(FX.SWIFT, it.buffMs); p.addFx(FX.FRENZY, it.buffMs); }
       w.vfx(VFX.BUFF, this.x, this.y, it.radius);

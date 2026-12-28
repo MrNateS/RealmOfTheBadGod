@@ -1,10 +1,10 @@
 import { generate } from '../shared/mapgen.js';
 import { T, isSolid, flightTime } from '../shared/tiles.js';
 import { E, BIOMES, BIOME_ENEMIES, DUNGEONS, PORTAL_KEYS, shotAngle } from '../shared/enemies.js';
-import { HP_POT, MP_POT, STAT_POTS, UT, GEAR_KINDS, byKind } from '../shared/items.js';
-import { KIND, FX, VFX, BAG, SIM_MS, VIEW_R, NEAR_R, FAR_R, SHARE_R, CLOSE_MS, POS } from '../shared/constants.js';
+import { SENTRY_SHOT, SHORT_KINDS, HP_POT, MP_POT, STAT_POTS, UT, GEAR_KINDS, byKind } from '../shared/items.js';
+import { KIND, DEVICE, FX, VFX, BAG, SIM_MS, VIEW_R, NEAR_R, FAR_R, SHARE_R, CLOSE_MS, POS } from '../shared/constants.js';
 import { CLASSES, damageTaken } from '../shared/stats.js';
-import { q, packAngle, unpackAngle, Writer, writeEnter, SEC } from '../shared/protocol.js';
+import { q, packAngle, unpackAngle, Writer, writeEnter, SEC, SENTRY_VOLLEY } from '../shared/protocol.js';
 import { clamp, dist2 } from '../shared/util.js';
 
 const CELL = 8;
@@ -20,7 +20,7 @@ export class World {
   constructor(game, kind, seed, opts = {}) {
     Object.assign(this, { game, kind, seed, name: opts.name ?? DUNGEONS[kind]?.name ?? kind, origin: opts.origin ?? null });
     this.map = generate(kind, seed);
-    this.ents = new Map(); this.players = new Map(); this.enemies = new Map(); this.portals = new Map(); this.bags = new Map();
+    this.ents = new Map(); this.players = new Map(); this.enemies = new Map(); this.portals = new Map(); this.bags = new Map(); this.devices = new Set();
     this.grid = new Map(); this.nextId = 1;
     this.volleys = []; this.pshots = []; this.newVolleys = []; this.newVfx = [];
     this.emptySince = game.now; this.score = 0; this.closing = 0; this.closed = false; this.timers = [];
@@ -50,7 +50,7 @@ export class World {
   }
   removeEnt(e) {
     this.ents.delete(e.id); this.grid.get(e.cell)?.delete(e);
-    this.players.delete(e.id); this.enemies.delete(e.id); this.portals.delete(e.id); this.bags.delete(e.id); this.active.delete(e);
+    this.players.delete(e.id); this.enemies.delete(e.id); this.portals.delete(e.id); this.bags.delete(e.id); this.active.delete(e); this.devices.delete(e);
     e.gone = true;
   }
   *near(x, y, r) {
@@ -98,6 +98,33 @@ export class World {
       const slots = items.slice(i, i + 8); while (slots.length < 8) slots.push(null);
       const b = { kind: KIND.BAG, type: color, x: snap(x + Math.cos(a) * r), y: snap(y + Math.sin(a) * r), items: slots, owner, until: this.game.now + 60000, rev: 1 };
       this.addEnt(b); this.bags.set(b.id, b);
+    }
+  }
+  /** A sentry or cloud. One of each per player; a new one replaces the old. */
+  spawnDevice(type, p, x, y, ms, data) {
+    for (const d of this.devices) if (d.p.account.id === p.account.id && d.type === type) this.removeEnt(d);
+    const d = { kind: KIND.DEVICE, type, x: snap(x), y: snap(y), p, until: this.game.now + ms, next: this.game.now + 300, ...data };
+    this.addEnt(d); this.devices.add(d);
+  }
+  stepDevices(now) {
+    for (const d of this.devices) {
+      if (now > d.until || d.p.gone || d.p.world !== this) { this.removeEnt(d); continue; }
+      if (now < d.next) continue;
+      if (d.type === DEVICE.CLOUD) {
+        d.next = now + 500;
+        for (const e of [...this.near(d.x, d.y, d.radius + 2)]) {
+          if (e.kind !== KIND.ENEMY || dist2(e.x, e.y, d.x, d.y) > (d.radius + e.def.size * 0.3) ** 2) continue;
+          e.slowUntil = now + 900; this.hurtEnemy(e, d.p, d.dmg);
+        }
+        continue;
+      }
+      let best = d.range * d.range, foe = null;
+      for (const e of this.near(d.x, d.y, d.range)) if (e.kind === KIND.ENEMY && !(e.fx & FX.INVULN)) { const q2 = dist2(e.x, e.y, d.x, d.y); if (q2 < best) { best = q2; foe = e; } }
+      if (!foe) { d.next = now + 150; continue; }
+      d.next = now + d.every;
+      const pa = packAngle(Math.atan2(foe.y - d.y, foe.x - d.x));
+      this.addPlayerShots(d.p, { ...SENTRY_SHOT, min: d.min, max: d.max }, d.x, d.y, unpackAngle(pa), now, d.mult);
+      this.newVolleys.push({ a: { id: SENTRY_VOLLEY }, x: d.x, y: d.y, pa, t: now });
     }
   }
   vfx(type, x, y, r = 1) { this.newVfx.push({ type, x, y, r }); }
@@ -152,6 +179,7 @@ export class World {
     if (!this.safe && this.players.size) {
       if (this.steps % 5 === 1) this.wake();
       for (const e of this.active) this.stepEnemy(e, now);
+      if (this.devices.size) this.stepDevices(now);
       this.stepShots(now);
     }
     for (const p of this.players.values()) p.step(now);
@@ -194,7 +222,7 @@ export class World {
       if (d < best && now > p.safeUntil) { best = d; target = p; }
     }
     const warded = e.def.warded && this.wards > 0;
-    let fx = e.fx & ~FX.INVULN; if (warded || now < e.invulnUntil) fx |= FX.INVULN;
+    let fx = e.fx & ~(FX.INVULN | FX.SLOWED); if (now < e.slowUntil) fx |= FX.SLOWED; if (warded || now < e.invulnUntil) fx |= FX.INVULN;
     e.fx = fx;
     if (target && e.toSay) { this.say(e, e.toSay); e.toSay = null; }
 
@@ -210,7 +238,7 @@ export class World {
     }
 
     // Movement
-    let vx = 0, vy = 0, sp = act.speed;
+    let vx = 0, vy = 0, sp = act.speed * (now < e.slowUntil ? (e.def.role ? 0.75 : 0.5) : 1);
     if (act.ai !== 'still' && sp) {
       if (target && act.ai !== 'wander') {
         const dx = target.x - e.x, dy = target.y - e.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -372,7 +400,7 @@ export class World {
         if (!this.closing) this.after(240000, () => { if (!this.closing) this.spawnEnemy(def.key, s.x, s.y, { setpiece: s }); });
         if (Math.random() < 0.25) {
           this.broadcast({ t: 'chat', kind: 'god', from: 'The Bad God', text: 'Fine. Meet something worse.' });
-          this.after(3000, () => this.spawnEnemy('prismTitan', s.x, s.y));
+          this.after(3000, () => this.spawnEnemy(pick(['prismTitan', 'bellmother']), s.x, s.y));
         }
       }
     } else if (def.role === 'boss' && !def.ward) {
@@ -395,7 +423,7 @@ export class World {
       else {
         const cls = CLASSES[p.cls], kind = Math.random() < 0.55 ? pick([cls.weapon, cls.ability, cls.armor, 'ring']) : pick(GEAR_KINDS);
         let tier = l.gear[0] + Math.floor(Math.random() * (l.gear[1] - l.gear[0] + 1));
-        if (['spell', 'tome', 'helm', 'ring'].includes(kind)) tier = tier >> 1;
+        if (SHORT_KINDS.includes(kind)) tier = tier >> 1;
         const id = byKind(kind, tier);
         items.push(id); if (l.gear[1] >= 3) up(BAG.FINE);
       }

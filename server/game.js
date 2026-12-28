@@ -145,7 +145,7 @@ export class Game {
       if (m.t === 'create') {
         if (!c.account.name || !Object.hasOwn(CLASSES, m.cls)) return;
         const id = this.store.createChar(c.account, m.cls, newCharacter(m.cls));
-        return id ? this.play(c, id) : this.lobby(c, { error: 'Both character slots are in use.' });
+        return id ? this.play(c, id) : this.lobby(c, { error: 'Every character slot is in use.' });
       }
       if (m.t === 'play') return this.play(c, m.id);
       if (m.t === 'lobby') return this.lobby(c);

@@ -24,6 +24,12 @@ export const TILES = [
   { key: 'CARPET', color: '#8c3b46' },
   { key: 'LAWN', color: '#6aa656' },
   { key: 'STONE_WALL', color: '#565b66', solid: true, wall: true },
+  { key: 'LOAM', color: '#6e5236' },
+  { key: 'LOAM_WALL', color: '#34472a', solid: true, wall: true },
+  { key: 'BRASS', color: '#94744a' },
+  { key: 'BRASS_WALL', color: '#5c3d24', solid: true, wall: true },
+  { key: 'ORCHARD', color: '#3b4a5e' },
+  { key: 'ORCHARD_WALL', color: '#22303a', solid: true, wall: true },
 ];
 export const T = Object.fromEntries(TILES.map((t, i) => [t.key, i]));
 
@@ -43,6 +49,9 @@ export const PROPS = [
   { key: 'BARREL', sprite: 'barrel', size: 0.9, solid: true },
   { key: 'PILLAR', sprite: 'pillar', size: 1.5, solid: true },
   { key: 'TORCH', sprite: 'torch', size: 0.9 },
+  { key: 'MUSHROOM', sprite: 'mushroom', size: 1.1, solid: true },
+  { key: 'GEAR', sprite: 'gear', size: 1.1, solid: true },
+  { key: 'LANTERN', sprite: 'lantern', size: 1.4, solid: true },
 ];
 export const P = Object.fromEntries(PROPS.map((p, i) => [p?.key ?? 'NONE', i]));
 

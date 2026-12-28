@@ -2,10 +2,10 @@
 import { generate } from '../shared/mapgen.js';
 import { KIND, FX, INPUT_MS, DASH } from '../shared/constants.js';
 import { ENEMIES, ATTACKS, shotAngle } from '../shared/enemies.js';
-import { ITEMS, SPELL_SHOT } from '../shared/items.js';
+import { ITEMS, SPELL_SHOT, SENTRY_SHOT } from '../shared/items.js';
 import { TILES, tileAt, slide, flightTime } from '../shared/tiles.js';
 import { moveSpeed, attackRate } from '../shared/stats.js';
-import { readFrame, Writer, writeInput, packAngle, unpackAngle, SPELL_VOLLEY } from '../shared/protocol.js';
+import { readFrame, Writer, writeInput, packAngle, unpackAngle, SPELL_VOLLEY, SENTRY_VOLLEY } from '../shared/protocol.js';
 
 const LAG = 60;      // show the world slightly late so shots appear at their source
 const SMOOTH = 110;  // others are drawn this far behind, between two known positions
@@ -45,13 +45,15 @@ export class ClientWorld {
       const e = d.id === this.you ? this : this.ents.get(d.id);
       if (!e) continue;
       if (d.amount > 0) e.flash = 1;
+      if (d.id !== this.you && d.amount > 0) this.onEvent('hit', d.amount);
       this.texts.push({ x: e.x, y: e.y, z: d.id === this.you ? 1.4 : 1.4 * (e.def?.size ?? 1), text: d.amount < 0 ? `+${-d.amount}` : `-${d.amount}`, color: d.amount < 0 ? '#8ff08a' : d.id === this.you ? '#ff8a7a' : '#fff1b8', at: now });
       if (d.id === this.you && d.amount > 0) this.onEvent('hurt', d.amount);
     }
     if (this.texts.length > 80) this.texts.splice(0, this.texts.length - 80);
-    for (const v of f.vfx) this.vfx.push({ ...v, at: now });
+    for (const v of f.vfx) { this.vfx.push({ ...v, at: now }); this.onEvent('vfx', v.type, v); }
   }
   volley(v) {
+    if (v.attack === SENTRY_VOLLEY) { this.addShot(SENTRY_SHOT, v.x, v.y, v.angle, 0, v.t, 'bolt', '#ffd27a', true); this.onEvent('sentry', 0, v); return; }
     if (v.attack >= SPELL_VOLLEY) { const n = 16; for (let i = 0; i < n; i++) this.addShot({ ...SPELL_SHOT, n }, v.x, v.y, 0, i, v.t, 'star', '#b9f3ff', true); return; }
     const a = ATTACKS[v.attack];
     if (a.bomb) { this.bombs.push({ a, x: v.x, y: v.y, t: v.t }); return; }
@@ -63,7 +65,7 @@ export class ClientWorld {
   }
   weaponShots(item, x, y, angle, t, mine) {
     const it = ITEMS[item]; if (!it?.shot) return;
-    const look = { staff: ['bolt', '#c9a2ff'], wand: ['star', '#fff0a0'], sword: ['slash', '#f2f6ff'] }[it.kind];
+    const look = { staff: ['bolt', '#c9a2ff'], wand: ['star', '#fff0a0'], sword: ['slash', '#f2f6ff'], crossbow: ['arrow', '#ffcf8a'], rapier: ['shard', '#ffb3b3'], orb: ['ball', '#b58cff'] }[it.kind];
     for (let i = 0; i < it.shot.n; i++) this.addShot(it.shot, x, y, angle, i, t, look[0], mine ? look[1] : '#9fb4c8', true);
   }
 
@@ -94,7 +96,7 @@ export class ClientWorld {
     if (input.fire && !this.safe && t >= this.nextShot && this.stats.weapon != null) {
       const gap = 1000 / attackRate(max[5], this.fx); this.nextShot = Math.max(this.nextShot + gap, t);
       const a = packAngle(input.angle); this.weaponShots(this.stats.weapon, this.x, this.y, unpackAngle(a), t, true);
-      this.pending.push({ t, angle: a }); this.firedAt = now;
+      this.pending.push({ t, angle: a }); this.firedAt = now; this.onEvent('shoot', ITEMS[this.stats.weapon].kind);
     }
     this.flash = Math.max(0, (this.flash ?? 0) - dt * 6);
     const at = t - SMOOTH;

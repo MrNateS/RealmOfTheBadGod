@@ -81,3 +81,4 @@ export function readFrame(data) {
 }
 /** Volley ids from here up are player spells, by tier. */
 export const SPELL_VOLLEY = 240;
+export const SENTRY_VOLLEY = 250;
