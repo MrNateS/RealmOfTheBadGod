@@ -29,6 +29,7 @@ const CONTROLS = [
   ['K', 'stars and permanent boosts'],
   ['O', 'shop, at the Hearth'],
   ['L', 'change how the game looks (Shift + L goes back)'],
+  ['F2', 'lighting on or off'],
   ['F and V', 'drink a health or magic potion'],
   ['H', 'escape to the Hearth'],
   ['Q and E', 'turn the camera'],
@@ -180,7 +181,7 @@ export class UI {
     const body = el('div', { className: 'page' }), bar = el('nav', { className: 'tabs', ariaLabel: 'Menu' });
     const show = (name) => { body.replaceChildren(...tabs[name]()); body.scrollTop = 0; for (const b of bar.children) { b.classList.toggle('on', b.dataset.tab === name); b.ariaCurrent = b.dataset.tab === name ? 'page' : null; } };
     for (const name of Object.keys(tabs)) if (tabs[name]) { const b = el('button', { textContent: name, onclick: () => show(name) }); b.dataset.tab = name; bar.append(b); }
-    kids.push(bar, body, el('footer', {}, el('span', { textContent: `Playing as ${m.name}. ${m.fame} fame, ${countStars(m.best)} stars. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 2.2.` }), el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })));
+    kids.push(bar, body, el('footer', {}, el('span', { textContent: `Playing as ${m.name}. ${m.fame} fame, ${countStars(m.best)} stars. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 2.3.` }), el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })));
     show('Play'); this.sheet(...kids);
   }
   death(m, back) {

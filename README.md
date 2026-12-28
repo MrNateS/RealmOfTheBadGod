@@ -52,6 +52,10 @@ Some places have a look of their own (`PLACES` in `client/looks.js`): stained gl
 
 Filters can tell shots, figures and scenery apart, and every look draws enemy shots last so they stay readable. To add a look, add a line to `LOOKS`; 33 more finished ones wait in `SPARE`.
 
+## Lighting
+
+`F2` turns the lighting on and off (`client/light.js`). It is on by default. A day lasts ten minutes and follows the server's clock, so everyone sees the same hour and nothing extra is sent. Dungeons have no sky and stay dim. Every shot and bomb lights the ground around it in its own color, with a glint when it is fired, a thin trail and a few bits where it ends. Torches, portals and players give off light too. It turns itself off on a computer that cannot keep up, unless the player asked for it.
+
 ## Radio
 
 Ten stations, one per artist (`client/stations.js`). What a station plays depends only on the clock, so everyone hears the same thing and nothing is sent about it. `,` and `.` change station and `P` turns it off. A browser downloads a song the first time it plays, about 1 MB, and then keeps it.

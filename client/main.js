@@ -5,7 +5,7 @@ import { Panels } from './panels.js';
 import { KIND, DEVICE, DASH, FX, FX_NAMES, FX_GOOD, VFX, VIEW_R } from '../shared/constants.js';
 import * as sfx from './sound.js';
 import * as radio from './radio.js';
-import { STYLES } from './light.js';
+import { OPEN_SKY } from './light.js';
 import { LOOKS, PLACES, placeLook } from './looks.js';
 import { PORTAL_KEYS, DUNGEONS, BIOMES } from '../shared/enemies.js';
 import { PETS, starColor } from '../shared/progress.js';
@@ -86,7 +86,7 @@ addEventListener('keydown', (e) => {
     case 'KeyP': radio.toggle(); break;
     case 'KeyZ': view.yaw = 0; break;
     case 'KeyL': look(e.shiftKey ? -1 : 1); break;
-    case 'F2': e.preventDefault(); lighting(e.shiftKey ? 1 : 0); break;
+    case 'F2': e.preventDefault(); lighting(); break;
     case 'Space': dash(); break;
     case 'KeyR': if (portal) send({ t: 'enter', id: portal.id }); break;
     case 'Escape': if (panels.open) panels.close(); else if (!$('#bigMap').hidden) ui.toggleMap(false); else if (world.info.kind === 'hearth') send({ t: 'quit' }); break;
@@ -136,10 +136,10 @@ function region(m, x, y) {
   for (let i = 0; i < 17; i++) { const r = i ? 3 + (i & 1) * 5 : 0, a = i * 0.7854, k = REGION[tileAt(m, Math.floor(x + Math.cos(a) * r), Math.floor(y + Math.sin(a) * r))]; if (k) { n[k] = (n[k] ?? 0) + 1; if (!best || n[k] > n[best]) best = k; } }
   return best;
 }
-const place = { key: null, look: null, off: false, next: null, since: 0, slow: 0, tooSlow: false };
+const place = { key: null, look: null, off: false, next: null, since: 0, slow: 0, tooSlow: false, lit: false };
 function setPlace(key) {
   const before = view.filters.look; Object.assign(place, { key, look: place.tooSlow ? null : placeLook(key), off: false, next: null, slow: 0 });
-  const now = place.look ?? own.look; if (now === before) return;
+  const now = place.look ?? own.look; $('#look').hidden = true; if (now === before) return;
   view.filters.set(now); if (now) view.filters.amount = 0;   // fades in
   if (place.look) caption(place.look.name, 'The look of this place. Press L for your own');
 }
@@ -151,20 +151,20 @@ function watchPlace(now, dt) {
     const here = region(world.map, world.x, world.y);
     if (!here || here === place.key) place.next = null; else if (here !== place.next) { place.next = here; place.since = now; } else if (now - place.since > 900) setPlace(here);
   }
-  // Nobody chose these looks, so they give way on a computer that cannot keep up.
-  if (!place.look || place.off || dt >= 0.25) return;
+  // Nobody chose these, so they give way on a computer that cannot keep up: first the look of the place, then the lighting.
+  const extra = place.look && !place.off ? 'look' : view.lights.style && !place.lit ? 'light' : null; if (!extra) return;
   place.slow = Math.max(0, place.slow + (dt > 0.045 ? 1 : -1)); if (place.slow < 90) return;
+  place.slow = 0;
+  if (extra === 'light') { view.lights.set(null); return ui.log({ kind: 'info', text: 'The lighting was slowing your game down, so it was turned off. Press F2 to turn it back on.' }); }
   place.tooSlow = true; place.look = null; F.set(own.look); ui.log({ kind: 'info', text: 'The look of this place was slowing your game down, so it was turned off. You can still pick looks with L.' });
 }
 const LIGHT = 'badgod.light';
-let styleAt = 0;
-/** F2 turns the lighting on and off. While the styles are being compared, Shift + F2 shows the next one. */
-function lighting(step) {
-  if (step) styleAt = (styleAt + (view.lights.style ? 1 : 0)) % STYLES.length;
-  const s = !step && view.lights.style ? null : STYLES[styleAt]; view.lights.set(s); saved.set(s?.key ?? '', LIGHT);
-  caption(s ? `Lighting: ${s.name}` : 'Lighting off', s ? `${styleAt + 1} of ${STYLES.length}. Shift + F2 for the next` : 'Press F2 to turn it on');
+/** F2 turns the lighting on and off. It is on until a player turns it off, and the browser remembers. */
+function lighting() {
+  const on = !view.lights.style; view.lights.set(on ? OPEN_SKY : null); saved.set(on ? 'on' : 'off', LIGHT); place.lit = on;   // asked for, so it stays even if it is slow
+  caption(on ? 'Lighting on' : 'Lighting off', on ? 'Day and night, and attacks that glow' : 'Press F2 to turn it on');
 }
-{ const i = STYLES.findIndex((s) => s.key === saved.get(LIGHT)); if (i >= 0) { styleAt = i; view.lights.set(STYLES[i]); } }
+place.lit = saved.get(LIGHT) === 'on'; if (saved.get(LIGHT) !== 'off') view.lights.set(OPEN_SKY);
 let skillAt = 0;
 function skill() { const now = performance.now(); if (!world || now - skillAt < 250) return; skillAt = now; const [x, y] = view.pick(mouse.x, mouse.y); send({ t: 'ability', x, y }); }
 
