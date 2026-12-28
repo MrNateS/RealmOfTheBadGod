@@ -44,6 +44,12 @@ The server decides every hit, kill and item. The browser only reports movement, 
 
 Up to 18 computer-controlled players share the world, and are marked "AI" by their names and in chat. Each has its own personality: some help, some hunt alone, some only talk in the Hearth. They move, shoot, loot, level and die by the same rules as everyone else. They are only there while a person is online, and make room as more people join. Their chat is written lines and simple keyword matching (`server/talk.js`), with no outside service.
 
+## Looks
+
+`[` and `]` step through 50 picture filters while playing. A look is a chain of small screen filters (`client/looks.js`) run over the finished frame (`client/filters.js`), so no sprite, tile or map changes and nothing is sent or downloaded. With no look chosen the game draws exactly as before.
+
+Filters can tell shots, figures and scenery apart, and every look draws enemy shots last so they stay readable. To add a look, add a line to the list.
+
 ## Radio
 
 Ten stations, one per artist (`client/stations.js`). What a station plays depends only on the clock, so everyone hears the same thing and nothing is sent about it. `,` and `.` change station and `P` turns it off. A browser downloads a song the first time it plays, about 1 MB, and then keeps it.

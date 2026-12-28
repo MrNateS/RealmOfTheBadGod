@@ -5,6 +5,7 @@ import { Panels } from './panels.js';
 import { KIND, DEVICE, DASH, FX, FX_NAMES, FX_GOOD, VFX, VIEW_R } from '../shared/constants.js';
 import * as sfx from './sound.js';
 import * as radio from './radio.js';
+import { LOOKS } from './looks.js';
 import { PORTAL_KEYS, DUNGEONS } from '../shared/enemies.js';
 import { PETS, starColor } from '../shared/progress.js';
 import { CLASS_KEYS } from '../shared/stats.js';
@@ -82,6 +83,8 @@ addEventListener('keydown', (e) => {
     case 'Period': radio.step(1); break;
     case 'KeyP': radio.toggle(); break;
     case 'KeyZ': view.yaw = 0; break;
+    case 'BracketLeft': look(-1); break;
+    case 'BracketRight': look(1); break;
     case 'Space': dash(); break;
     case 'KeyR': if (portal) send({ t: 'enter', id: portal.id }); break;
     case 'Escape': if (panels.open) panels.close(); else if (!$('#bigMap').hidden) ui.toggleMap(false); else if (world.info.kind === 'hearth') send({ t: 'quit' }); break;
@@ -109,6 +112,11 @@ function heading() {
 function dash() {
   let [x, y] = heading(); if (!x && !y) { const [ax, ay] = view.pick(mouse.x, mouse.y); x = ax - world.x; y = ay - world.y; }
   if (world.dash(performance.now(), x, y)) { send({ t: 'dash', at: world.t }); sfx.play('dash'); }
+}
+/** Step through the picture filters; past either end is the plain picture. */
+function look(step) {
+  const n = LOOKS.length + 1, i = (LOOKS.indexOf(view.filters.look) + 1 + step + n) % n; view.filters.set(LOOKS[i - 1] ?? null);
+  ui.log({ kind: 'info', text: i ? `Look ${i} of ${LOOKS.length}: ${LOOKS[i - 1].name}.` : 'Original look.' });
 }
 let skillAt = 0;
 function skill() { const now = performance.now(); if (!world || now - skillAt < 250) return; skillAt = now; const [x, y] = view.pick(mouse.x, mouse.y); send({ t: 'ability', x, y }); }
@@ -198,7 +206,7 @@ export function draw(now) {
   for (const p of W.trail) view.stand(cls, p.x, p.y, 1, { flip: W.face < 0, tint: '#a8d8ff', alpha: 0.45 * (1 - (now - p.at) / 260) });
   W.moving = mx || my; figure(W, cls, 1, now); pet(W, panels.petByte, now, dt);
   portal = near; ui.prompt(near);
-  for (const q of W.shots) view.shot(q.sprite, q.px, q.py, q.size * 1.35, q.sprite === 'star' || q.sprite === 'rockshot' ? now / 120 : q.g, q.color);
+  for (const q of W.shots) view.shot(q.sprite, q.px, q.py, q.size * 1.35, q.sprite === 'star' || q.sprite === 'rockshot' ? now / 120 : q.g, q.color, q.ours);
   for (const v of W.vfx) {
     const k = (now - v.at) / 700, col = VFX_COLOR[v.type] ?? '#ffffff';
     if (AREA.has(v.type)) view.disc(v.x, v.y, v.r * Math.min(1, k * 2.5), col, 0.3 * (1 - k));

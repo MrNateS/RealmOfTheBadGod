@@ -2,11 +2,14 @@ import * as THREE from 'three';
 import { TILES, PROPS, isWall, tileAt } from '../shared/tiles.js';
 import { VIEW_R } from '../shared/constants.js';
 import { atlas, buildAtlas, FRAMES, ATLAS } from './sprites.js';
+import { Filters } from './filters.js';
 
 // The look: pixel-art figures standing in a small 3D world, each edged with a dark shade
 // of its own color. Everything that moves is drawn in one instanced call, so hundreds of
 // figures cost about as much as one.
 const MAX = 6000, STRIDE = 16, VIEW = VIEW_R + 2;
+// What each sprite is, so a look can treat them differently (see filters.js).
+export const IS = { SCENERY: 0, FIGURE: 1, ENEMY_SHOT: 2, OUR_SHOT: 3, SHADOW: 4, MARK: 5 };
 const MAX_WALLS = 3200, PALETTE = 128;
 const tmp = new THREE.Color();
 const colors = new Map();
@@ -32,6 +35,7 @@ export class Renderer {
     const tex = new THREE.CanvasTexture(atlas); tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; tex.flipY = false; tex.colorSpace = THREE.NoColorSpace;
     this.uniforms.uAtlas = { value: tex };
     this.makeGround(); this.makeWalls(); this.makeSprites();
+    this.filters = new Filters(this);
     this.resize(); addEventListener('resize', () => this.resize());
   }
   resize() {
@@ -40,6 +44,7 @@ export class Renderer {
     this.gl.setPixelRatio(r); this.gl.setSize(w, h, false);
     this.overlay.width = w * r; this.overlay.height = h * r;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.filters?.resize();
   }
 
   makeGround() {
@@ -81,6 +86,7 @@ export class Renderer {
     const at = (name, n, o) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buf, n, o));
     at('iPos', 3, 0); at('iMode', 1, 3);          // mode 0 stands up, 1 lies flat and turns by iTurn
     at('iSize', 2, 4); at('iTurn', 1, 6); at('iFlash', 1, 7);
+    this.kinds = new THREE.InstancedBufferAttribute(new Uint8Array(MAX), 1); this.kinds.setUsage(THREE.DynamicDrawUsage); g.setAttribute('iKind', this.kinds); this.kind = IS.FIGURE;
     at('iUv', 4, 8); at('iCol', 4, 12);           // alpha below 0 means no outline
     this.sprites = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.uniforms, side: THREE.DoubleSide, transparent: true,
       vertexShader: `attribute vec3 iPos; attribute float iMode,iTurn,iFlash; attribute vec2 iSize; attribute vec4 iUv,iCol; uniform vec2 uYaw; varying vec2 uv0; varying vec4 col,box; varying float flash; varying vec2 p;
@@ -126,14 +132,17 @@ export class Renderer {
     this.camera.position.set(this.focus.x - s * back, up, this.focus.z + c * back); this.camera.lookAt(this.focus.x, 0.2, this.focus.z);
     this.camera.updateMatrixWorld();
     this.gather(x, y);
+    this.kind = IS.SCENERY;
     for (let i = 0; i < this.props.length; i += 3) {
       const p = this.props[i], px = this.props[i + 1], py = this.props[i + 2];
       if (p.solid) this.shadow(px, py, p.size);
       this.stand(p.sprite, px, py, p.size);
     }
+    this.kind = IS.FIGURE;
   }
-  push(name, x, y, z, mode, w, h, turn, flash, col, alpha, flip) {
+  push(name, x, y, z, mode, w, h, turn, flash, col, alpha, flip, kind = this.kind) {
     if (this.n >= MAX) return;
+    this.kinds.array[this.n] = kind;
     const f = FRAMES[name], d = this.data, o = this.n++ * STRIDE;
     d[o] = x; d[o + 1] = z; d[o + 2] = y; d[o + 3] = mode; d[o + 4] = w * (f[2] + 2) / f[2]; d[o + 5] = h * (f[3] + 2) / f[3]; d[o + 6] = turn; d[o + 7] = flash;
     d[o + 8] = flip ? f[0] + f[2] + 1 : f[0] - 1; d[o + 9] = f[1] - 1; d[o + 10] = flip ? f[0] - 1 : f[0] + f[2] + 1; d[o + 11] = f[1] + f[3] + 1;
@@ -143,16 +152,17 @@ export class Renderer {
   stand(name, x, y, size, { flip = false, lean = 0, hop = 0, flash = 0, tint = '#ffffff', alpha = 1 } = {}) {
     const f = FRAMES[name], h = size * 1.15; this.push(name, x, y, hop, 0, h * f[2] / f[3], h, lean, flash, rgb(tint), alpha, flip);
   }
-  shadow(x, y, size) { this.push('shadow', x, y, 0.03, 1, size, size * 0.6, 0, 0, BLACK, -0.28, false); }
-  shot(name, x, y, size, turn, color) { this.push(name, x, y, 0.45, 1, size, size, turn, 0, rgb(color), 1, false); }
-  spark(x, y, z, size, color, alpha) { this.push('dot', x, y, z, 0, size, size, 0, 0, rgb(color), -alpha, false); }
+  shadow(x, y, size) { this.push('shadow', x, y, 0.03, 1, size, size * 0.6, 0, 0, BLACK, -0.28, false, IS.SHADOW); }
+  shot(name, x, y, size, turn, color, ours) { this.push(name, x, y, 0.45, 1, size, size, turn, 0, rgb(color), 1, false, ours ? IS.OUR_SHOT : IS.ENEMY_SHOT); }
+  spark(x, y, z, size, color, alpha) { this.push('dot', x, y, z, 0, size, size, 0, 0, rgb(color), -alpha, false, IS.MARK); }
   /** Filled warning circle or ring of dots on the ground. */
-  disc(x, y, r, color, alpha) { this.push('shadow', x, y, 0.05, 1, r * 2, r * 2, 0, 0, rgb(color), -alpha, false); }
+  disc(x, y, r, color, alpha) { this.push('shadow', x, y, 0.05, 1, r * 2, r * 2, 0, 0, rgb(color), -alpha, false, IS.MARK); }
 
   end() {
     this.sprites.geometry.instanceCount = this.n;
     this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.n * STRIDE); this.buf.needsUpdate = true;
-    this.gl.render(this.scene, this.camera);
+    this.kinds.clearUpdateRanges(); this.kinds.addUpdateRange(0, this.n); this.kinds.needsUpdate = true;
+    if (this.filters.look) this.filters.render(); else this.gl.render(this.scene, this.camera);
   }
   /** World position to screen pixels. */
   project(x, y, z = 0) { V.set(x, z, y).project(this.camera); return [(V.x + 1) / 2 * this.w, (1 - V.y) / 2 * this.h]; }
