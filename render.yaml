@@ -1,0 +1,29 @@
+# Hosting on Render: one free web service and one free Postgres database.
+services:
+  - type: web
+    name: realm-of-the-bad-god
+    runtime: node
+    plan: free
+    region: oregon
+    branch: first-playable
+    buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.24.0
+      - key: MAX_CLIENTS
+        value: "150"
+      - key: SAVE_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: badgod-saves
+          property: connectionString
+databases:
+  - name: badgod-saves
+    plan: free
+    region: oregon
+    ipAllowList: []
