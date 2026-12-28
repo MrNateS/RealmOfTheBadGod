@@ -5,9 +5,10 @@ import { Panels } from './panels.js';
 import { KIND, DEVICE, DASH, FX, FX_NAMES, FX_GOOD, VFX, VIEW_R } from '../shared/constants.js';
 import * as sfx from './sound.js';
 import * as radio from './radio.js';
-import { LOOKS } from './looks.js';
-import { PORTAL_KEYS, DUNGEONS } from '../shared/enemies.js';
+import { LOOKS, PLACES, placeLook } from './looks.js';
+import { PORTAL_KEYS, DUNGEONS, BIOMES } from '../shared/enemies.js';
 import { PETS, starColor } from '../shared/progress.js';
+import { TILES, tileAt } from '../shared/tiles.js';
 import { CLASS_KEYS } from '../shared/stats.js';
 
 const view = new Renderer($('#view'), $('#overlay'));
@@ -40,7 +41,7 @@ const on = {
   world(m) {
     world = new ClientWorld(m, stats, onEvent); quest = null;
     if (!world.ok) { kicked = true; ws.close(); return ui.notice('This page is out of date', 'The game was updated. Reload to get the new version.', 'Reload', () => location.reload()); }
-    sfx.play('warp'); view.setMap(world.map); ui.setWorld(world); ui.setScore(m.score, m.closing, m.kind); ui.setBoss(null); ui.setBag(null); ui.hideMenu(); panels.moved();
+    sfx.play('warp'); view.setMap(world.map); ui.setWorld(world); ui.setScore(m.score, m.closing, m.kind); ui.setBoss(null); ui.setBag(null); ui.hideMenu(); panels.moved(); enterPlace(m.kind);
   },
   stats(m) { Object.assign(stats, m); cls = m.cls; ui.setStats(m, name, cls); },
   inv(m) { stats.weapon = m.equip[0]; stats.equip = m.equip; ui.setInv(m); panels.draw(); },
@@ -113,15 +114,46 @@ function dash() {
   if (world.dash(performance.now(), x, y)) { send({ t: 'dash', at: world.t }); sfx.play('dash'); }
 }
 const LOOK = 'badgod.look';
+const own = { look: LOOKS.find((l) => l.key === saved.get(LOOK)) ?? null };
 let lookTimer = 0;
-/** Step through the picture filters. After the last one comes the original picture. */
+function caption(title, text) { $('#look b').textContent = title; $('#look small').textContent = text; $('#look').hidden = false; clearTimeout(lookTimer); lookTimer = setTimeout(() => { $('#look').hidden = true; }, 2600); }
+/** Step through the picture filters. After the last one comes the original picture. Where a place has a look of its own, the first press goes back to the player's. */
 function look(step) {
-  const n = LOOKS.length + 1, i = (LOOKS.indexOf(view.filters.look) + 1 + step + n) % n, l = LOOKS[i - 1];
-  view.filters.set(l ?? null); saved.set(l?.key ?? '', LOOK);
-  $('#look b').textContent = l?.name ?? 'Original'; $('#look small').textContent = l ? `${i} of ${LOOKS.length}` : 'No filters';
-  $('#look').hidden = false; clearTimeout(lookTimer); lookTimer = setTimeout(() => { $('#look').hidden = true; }, 2200);
+  if (place.look && !place.off) { place.off = true; view.filters.set(own.look); return caption(own.look?.name ?? 'Original', 'Your own look, until you leave this place'); }
+  const n = LOOKS.length + 1, i = (LOOKS.indexOf(own.look) + 1 + step + n) % n, l = LOOKS[i - 1];
+  own.look = l ?? null; view.filters.set(own.look); saved.set(l?.key ?? '', LOOK);
+  caption(l?.name ?? 'Original', l ? `${i} of ${LOOKS.length}` : 'No filters');
 }
-view.filters.set(LOOKS.find((l) => l.key === saved.get(LOOK)) ?? null);
+view.filters.set(own.look);
+
+// Some dungeons and regions have a look of their own (PLACES in looks.js).
+const REGION = TILES.map((t) => BIOMES.find((b) => b.tile === t.key)?.key);
+/** The region most of the ground around you belongs to. Roads, water and beacon squares belong to none. */
+function region(m, x, y) {
+  const n = {}; let best = null;
+  for (let i = 0; i < 17; i++) { const r = i ? 3 + (i & 1) * 5 : 0, a = i * 0.7854, k = REGION[tileAt(m, Math.floor(x + Math.cos(a) * r), Math.floor(y + Math.sin(a) * r))]; if (k) { n[k] = (n[k] ?? 0) + 1; if (!best || n[k] > n[best]) best = k; } }
+  return best;
+}
+const place = { key: null, look: null, off: false, next: null, since: 0, slow: 0, tooSlow: false };
+function setPlace(key) {
+  const before = view.filters.look; Object.assign(place, { key, look: place.tooSlow ? null : placeLook(key), off: false, next: null, slow: 0 });
+  const now = place.look ?? own.look; if (now === before) return;
+  view.filters.set(now); if (now) view.filters.amount = 0;   // fades in
+  if (place.look) caption(place.look.name, 'The look of this place. Press L for your own');
+}
+function enterPlace(kind) { if (kind === 'realm') view.filters.warm(BIOMES.filter((b) => PLACES[b.key]).map((b) => placeLook(b.key))); setPlace(kind); }
+/** In a realm the place is the region underfoot, once you have been in it for a moment. */
+function watchPlace(now, dt) {
+  const F = view.filters; if (F.amount < 1) F.amount = Math.min(1, F.amount + dt * 1.8);
+  if (world.info.kind === 'realm') {
+    const here = region(world.map, world.x, world.y);
+    if (!here || here === place.key) place.next = null; else if (here !== place.next) { place.next = here; place.since = now; } else if (now - place.since > 900) setPlace(here);
+  }
+  // Nobody chose these looks, so they give way on a computer that cannot keep up.
+  if (!place.look || place.off || dt >= 0.25) return;
+  place.slow = Math.max(0, place.slow + (dt > 0.045 ? 1 : -1)); if (place.slow < 90) return;
+  place.tooSlow = true; place.look = null; F.set(own.look); ui.log({ kind: 'info', text: 'The look of this place was slowing your game down, so it was turned off. You can still pick looks with L.' });
+}
 let skillAt = 0;
 function skill() { const now = performance.now(); if (!world || now - skillAt < 250) return; skillAt = now; const [x, y] = view.pick(mouse.x, mouse.y); send({ t: 'ability', x, y }); }
 
@@ -190,6 +222,7 @@ export function draw(now) {
   if (mouse.skill) skill();
   world.dx = world.x - ox; world.dy = world.y - oy; world.aim = angle;
 
+  watchPlace(now, dt);
   const W = world, t = W.t, g = view.g; view.begin(W.x, W.y, now / 1000, dt);
   W.map.beacons.forEach((b, i) => { if (Math.hypot(b.x - W.x, b.y - W.y) < VIEW_R) { view.shadow(b.x, b.y, 1.6); view.stand('beacon', b.x, b.y, 2.2, { tint: W.on[i] ? '#ffffff' : '#70707f' }); } });
   for (const b of W.bombs) { const k = Math.min(1, (t - b.t) / b.a.life); if (k < 0) continue; if (k < 1) { view.disc(b.x, b.y, b.a.radius, b.a.color, 0.22, true); view.disc(b.x, b.y, b.a.radius * k, b.a.color, 0.3, true); } else view.disc(b.x, b.y, b.a.radius * 1.1, '#ffffff', 0.5); }

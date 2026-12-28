@@ -17,7 +17,7 @@ export const LOOKS = [
   { key: 'tabletop-miniature', name: 'Tabletop Miniature', filters: [['sun', { color: '#fff6e6', shade: '#4a5a7a', to: [-0.5, 0.75, -0.55], len: 3, amt: 0.6 }], ['grade', { sat: 1.6, con: 1.15, bri: 0.03 }], ['clay', { amt: 0.35 }], ['tilt', { band: 0.2 }], ['shots', { halo: '#22202c', w: 2, soft: 0.3 }]] },
   { key: 'noir-rain', name: 'Noir Rain', filters: [['grade', { sat: 0, con: 1.55, bri: -0.12 }], ['wet', { amt: 0.8, r: 6 }], ['night', { ambient: '#5a6070', lamp: '#d8dce8', reach: 9, shots: 0.5 }], ['grade', { sat: 0.15 }], ['rain', { amt: 0.4 }], ['vignette', { amt: 0.6 }], ['shots', { enemy: '#ff2a2a', ours: '#b8bcc8', halo: '#000000', w: 3, bri: 1.3 }], ['grain', { amt: 0.08 }]] },
   { key: 'sunken-kingdom', name: 'Sunken Kingdom', filters: [['water'], ['bloom', { amt: 0.4, from: 0.5, r: 8 }], ['shots', { halo: '#021830', w: 3, bri: 1.25 }]] },
-  { key: 'fever-dream', name: 'Fever Dream', filters: [['kuwahara', { r: 5 }], ['bands', { n: 16, amt: 0.95 }], ['sheen', { amt: 0.12 }], ['figures', { sat: 1.6, bri: 1.1, halo: '#120018', w: 4 }], ['shots', { halo: '#120018', w: 4.5, bri: 1.3 }]] },
+  { key: 'fever-dream', name: 'Fever Dream', filters: [['kuwahara', { r: 5 }], ['bands', { n: 16, amt: 0.95 }], ['void'], ['sheen', { amt: 0.12 }], ['figures', { sat: 1.6, bri: 1.1, halo: '#120018', w: 4 }], ['shots', { halo: '#120018', w: 4.5, bri: 1.3 }]] },
 ];
 
 // Finished looks that are not in the game for now. Move a line up to bring one back.
@@ -56,3 +56,15 @@ export const SPARE = [
   { key: 'hologram', name: 'Hologram', filters: [['hologram'], ['fringe', { px: 1.5 }], ['bloom', { amt: 0.9, from: 0.3, r: 6 }], ['shots', { enemy: '#ffb84a', ours: '#38d8ff', halo: '#00121c', w: 3, bri: 1.4 }]] },
   { key: 'broken-signal', name: 'Broken Signal', filters: [['invert', { hue: 0.55 }], ['grade', { sat: 1.5, con: 1.25 }], ['glitch'], ['crt', { scan: 0.3, phosphor: 0.2, corner: 0 }], ['shots', { halo: '#000000', w: 3.5, bri: 1.4 }]] },
 ];
+
+// Places that always have a look of their own: dungeons by their key, regions by theirs.
+export const PLACES = {
+  choir: 'stained-glass', hive: 'stained-glass', sprite: 'stained-glass',
+  hedge: 'tabletop-miniature', icevault: 'tabletop-miniature', petal: 'tabletop-miniature',
+  orchard: 'noir-rain', ledger: 'noir-rain', lea: 'noir-rain',
+  cellar: 'fever-dream', glimmer: 'fever-dream', fernmaw: 'fever-dream',
+};
+// Rooms that are nearly black to begin with are lit up first.
+const lit = (key, exp) => { const l = LOOKS.find((o) => o.key === key); return { ...l, filters: [['grade', { exp }], ...l.filters] }; };
+const OWN = { orchard: lit(PLACES.orchard, 2.3), ledger: lit(PLACES.ledger, 1.5) };
+export const placeLook = (key) => OWN[key] ?? LOOKS.find((l) => l.key === PLACES[key]) ?? null;

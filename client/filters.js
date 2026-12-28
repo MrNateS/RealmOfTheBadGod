@@ -15,7 +15,7 @@ const list = (name, hexes) => `vec3 ${name}[${hexes.length}]=vec3[${hexes.length
 const VERT = 'varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.,1.); }';
 // S is the size of one pixel on a 900-pixel-high screen, so patterns look the same on any screen.
 const HEAD = `precision highp float; precision highp int; varying vec2 v;
-uniform sampler2D tSrc,tRaw,tMask,tDepth,tSoft,tGlow; uniform vec2 R,F; uniform float S,T; uniform mat4 VP,IVP;
+uniform sampler2D tSrc,tRaw,tMask,tDepth,tSoft,tGlow; uniform vec2 R,F; uniform float S,T; uniform mat4 VP,IVP; uniform float K;
 #define PI 3.14159265
 vec3 src(vec2 u){ return texture2D(tSrc,u).rgb; }
 vec3 raw(vec2 u){ return texture2D(tRaw,u).rgb; }
@@ -47,11 +47,13 @@ float fine(vec2 q,float s){ vec2 o=floor(q/s)*s; float m=0.; for(int i=0;i<5;i++
 /** Each filter gets its settings and returns shader code that changes the color c at screen position v. q is v in pixels. */
 export const FILTERS = {
   // --- color
-  grade: ({ sat = 1, con = 1, bri = 0, gain = '#ffffff', lift = '#000000' }) => `c=sat(c,${f(sat)}); c=(c-.5)*${f(con)}+.5+${f(bri)}; c=c*${rgb(gain)}+${rgb(lift)}*(1.-c);`,
+  grade: ({ exp = 1, sat = 1, con = 1, bri = 0, gain = '#ffffff', lift = '#000000' }) => `c=sat(c*${f(exp)},${f(sat)}); c=(c-.5)*${f(con)}+.5+${f(bri)}; c=c*${rgb(gain)}+${rgb(lift)}*(1.-c);`,
   tones: ({ stops, amt = 1, from = 'c' }) => `${list('P', stops)} float t=clamp(lum(${from}),0.,.999)*${f(stops.length - 1)}; int i=int(t); c=mix(c,mix(P[i],P[i+1],smoothstep(0.,1.,t-float(i))),${f(amt)});`,
   palette: ({ colors, dither = 0, size = 1, con = 1, warp = 0 }) => `${list('P', colors)} vec2 k=floor(q/${f(size)}); vec3 a=src((k+.5)*${f(size)}*S/R); a=(a-.5)*${f(con)}+.5+(bayer(k)-.5)*${f(dither)}+(ns(q*.06)-.5)*${f(warp)};
     float best=9.; for(int i=0;i<${colors.length};i++){ vec3 d=(a-P[i])*vec3(.9,1.2,.8); float e=dot(d,d); if(e<best){ best=e; c=P[i]; } }`,
   posterize: ({ n = 5, soften = 0.15 }) => `float t=lum(c)*${f(n)},l=(floor(t)+smoothstep(.5-${f(soften)},.5+${f(soften)},fract(t)))/${f(n)}; c*=(l+.04)/(lum(c)+.04);`,
+  // The empty dark beyond a dungeon's walls stays dark, so rooms keep their shape.
+  void: () => 'vec3 o=raw(v); if(ground(v)) c*=smoothstep(.115,.17,max(o.r,max(o.g,o.b)));',
   invert: ({ hue = 0 }) => `c=1.-c; c=mix(c,c.gbr,${f(hue)});`,
 
   // --- shape and texture of the picture
@@ -144,25 +146,30 @@ const target = (w, h, extra) => { const t = new THREE.WebGLRenderTarget(Math.max
 
 export class Filters {
   constructor(view) {
-    this.view = view; this.look = null; this.chain = []; this.scene = new THREE.Scene(); this.cam = new THREE.Camera();
+    this.view = view; this.look = null; this.chain = []; this.built = new Map(); this.amount = 1; this.scene = new THREE.Scene(); this.cam = new THREE.Camera();
     this.mesh = new THREE.Mesh(quad); this.mesh.frustumCulled = false; this.scene.add(this.mesh);
     const u = this.u = {}; for (const k of ['tSrc', 'tRaw', 'tMask', 'tDepth', 'tSoft', 'tGlow']) u[k] = { value: null };
-    Object.assign(u, { R: { value: new THREE.Vector2() }, F: view.uniforms.uFocus, S: { value: 1 }, T: view.uniforms.uTime, VP: { value: new THREE.Matrix4() }, IVP: { value: new THREE.Matrix4() } });
+    Object.assign(u, { R: { value: new THREE.Vector2() }, F: view.uniforms.uFocus, S: { value: 1 }, K: { value: 1 }, T: view.uniforms.uTime, VP: { value: new THREE.Matrix4() }, IVP: { value: new THREE.Matrix4() } });
     this.dir = { value: new THREE.Vector2() };
     this.blur = this.shader('uniform vec2 D;', 'c=vec3(0.); float n=0.; for(int i=-6;i<=6;i++){ float w=exp(-float(i*i)/14.); c+=src(v+D*float(i))*w; n+=w; } c/=n;', { D: this.dir });
     this.lamps = this.shader('', 'vec4 m=mask(v); c=raw(v)*(step(.3,m.r)*1.6+m.b*smoothstep(.72,.95,lum(raw(v)))*.9);');
     this.copy = this.shader('', '');
     this.blank = new THREE.MeshBasicMaterial({ color: 0x000000 });
   }
-  shader(head, body, more = {}) { return new THREE.ShaderMaterial({ uniforms: { ...this.u, ...more }, vertexShader: VERT, fragmentShader: `${HEAD}${head} void main(){ vec2 q=v*R/S; vec3 c=src(v); ${body} gl_FragColor=vec4(clamp(c,0.,1.),1.); }`, depthTest: false, depthWrite: false }); }
+  shader(head, body, more = {}) { return new THREE.ShaderMaterial({ uniforms: { ...this.u, ...more }, vertexShader: VERT, fragmentShader: `${HEAD}${head} void main(){ vec2 q=v*R/S; vec3 c=src(v); ${body} gl_FragColor=vec4(K<1.?mix(raw(v),clamp(c,0.,1.),K):clamp(c,0.,1.),1.); }`, depthTest: false, depthWrite: false }); }
 
+  /** The shaders of a look, kept once built so that switching back costs nothing. */
+  build(look) {
+    let chain = this.built.get(look);
+    if (!chain) this.built.set(look, chain = look.filters.map(([name, opts = {}]) => { const body = `{ ${FILTERS[name](opts)} }`; return { mat: this.shader('', body), soft: body.includes('soft(') ? opts.r ?? 5 : 0, glow: body.includes('glow(') }; }));
+    return chain;
+  }
+  /** Get looks ready ahead of time, so walking into a place that has one does not stutter. */
+  warm(looks) { for (const l of looks) if (!this.built.has(l)) for (const s of this.build(l)) { this.mesh.material = s.mat; this.view.gl.compile(this.scene, this.cam); } }
   /** Switch to a look from looks.js, or null for the plain picture. */
   set(look) {
-    for (const s of this.chain) s.mat.dispose();
-    this.look = look; this.chain = [];
-    if (!look) return this.free();
-    for (const [name, opts = {}] of look.filters) { const body = `{ ${FILTERS[name](opts)} }`; this.chain.push({ mat: this.shader('', body), soft: body.includes('soft(') ? opts.r ?? 5 : 0, glow: body.includes('glow(') }); }
-    if (!this.a) this.make();
+    this.look = look; this.amount = 1; this.chain = look ? this.build(look) : [];
+    if (!look) this.free(); else if (!this.a) this.make();
   }
   make() {
     const v = this.view, w = Math.round(v.w * v.ratio), h = Math.round(v.h * v.ratio), q = [Math.ceil(w / 4), Math.ceil(h / 4)];
@@ -202,9 +209,9 @@ export class Filters {
     let from = this.raw.texture;
     this.chain.forEach((s, i) => {
       if (s.soft) this.soften(from, this.s1, this.s2, s.soft);
-      const to = i === this.chain.length - 1 ? null : i % 2 ? this.b : this.a;
-      this.pass(s.mat, from, to); from = to?.texture;
+      const last = i === this.chain.length - 1, to = last ? null : i % 2 ? this.b : this.a;
+      this.u.K.value = last ? this.amount : 1; this.pass(s.mat, from, to); from = to?.texture;
     });
-    gl.setRenderTarget(null);
+    this.u.K.value = 1; gl.setRenderTarget(null);
   }
 }

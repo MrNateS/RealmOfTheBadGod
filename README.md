@@ -48,6 +48,8 @@ Up to 18 computer-controlled players share the world, and are marked "AI" by the
 
 `L` steps through 17 picture filters while playing, and Shift + `L` goes back. The browser remembers the choice. A look is a chain of small screen filters (`client/looks.js`) run over the finished frame (`client/filters.js`), so no sprite, tile or map changes and nothing is sent or downloaded. With no look chosen the game draws exactly as before.
 
+Some places have a look of their own (`PLACES` in `client/looks.js`): stained glass in the Unlit Choir, the Amber Hive and Glasswood; tabletop miniature in the Overgrown Maze, the Vault Under the Ice and Petalreach; noir rain in the Midnight Orchard, the Endless Ledger and Thunderlea; fever dream in the Mulch Cellar, the Glimmerdeep and Fernmaw. It fades in on arrival, `L` goes back to the player's own look until they leave, and it switches itself off on a computer that drops below about 22 frames a second.
+
 Filters can tell shots, figures and scenery apart, and every look draws enemy shots last so they stay readable. To add a look, add a line to `LOOKS`; 33 more finished ones wait in `SPARE`.
 
 ## Radio

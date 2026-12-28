@@ -12,6 +12,30 @@ export const $ = (s) => document.querySelector(s);
 export function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
 const bar = (root, f, text) => { root.querySelector('i').style.width = `${Math.max(0, Math.min(1, f)) * 100}%`; const s = root.querySelector('span'); if (s && s.textContent !== text) s.textContent = text; };
 
+const CONTROLS = [
+  ['W A S D', 'move'],
+  ['Mouse', 'aim, hold to shoot'],
+  ['Space', 'dash, nothing can hit you while you do'],
+  ['Right click', 'use your skill'],
+  ['R', 'enter a portal'],
+  ['Wheel', 'zoom'],
+  ['N', 'sound effects on or off'],
+  [', and .', 'change radio station'],
+  ['P', 'radio on or off'],
+  ['T', 'people nearby, trading'],
+  ['G', 'guild'],
+  ['B', 'pets'],
+  ['J', 'season quests and rewards'],
+  ['K', 'stars and permanent boosts'],
+  ['O', 'shop, at the Hearth'],
+  ['L', 'change how the game looks (Shift + L goes back)'],
+  ['F and V', 'drink a health or magic potion'],
+  ['H', 'escape to the Hearth'],
+  ['Q and E', 'turn the camera'],
+  ['M', 'full map, click beacons to travel'],
+  ['I', 'keep shooting without holding'],
+];
+
 export class UI {
   constructor(send) {
     this.send = send; this.inv = null; this.bag = null; this.cls = null; this.nearVault = false; this.drag = null;
@@ -142,18 +166,22 @@ export class UI {
       i.onkeydown = (e) => { if (e.key === 'Enter') go(); };
       kids.push(el('h2', { textContent: 'Choose a name' }), el('p', { textContent: '2 to 12 letters. It cannot be changed later.' }), el('div', {}, i, ' ', el('button', { textContent: 'Continue', onclick: go }))); this.sheet(...kids); i.focus(); return;
     }
-    if (m.chars.length) kids.push(el('h2', { textContent: 'Your characters' }), el('div', { className: 'cards' }, ...m.chars.map((c) => el('button', { className: 'card', onclick: () => this.send({ t: 'play', id: c.id }) }, el('img', { src: icon(c.cls), alt: '' }), el('span', {}, el('b', { textContent: `Play ${CLASSES[c.cls].name.toLowerCase()}` }), `Level ${c.level}`)))));
-    if (m.chars.length < m.slots) {
-      const card = ([k, c]) => { const open = unlocked(k, m.reach), n = starsFor(m.best?.[k]); return el('button', { className: 'card', disabled: !open, onclick: () => this.send({ t: 'create', cls: k }) }, el('img', { src: icon(k), alt: '' }), el('span', {}, el('b', { textContent: `${c.name}${n ? ` ${'★'.repeat(n)}` : ''}` }), open ? c.blurb : `Reach level ${c.needs[1]} with a ${CLASSES[c.needs[0]].name.toLowerCase()}`)); };
-      const all = Object.entries(CLASSES), open = all.filter(([k]) => unlocked(k, m.reach)), shut = all.filter(([k]) => !unlocked(k, m.reach));
-      kids.push(el('h2', { textContent: `New character (${m.chars.length} of ${m.slots} slots used)` }), el('div', { className: 'cards' }, ...open.map(card)));
-      if (shut.length) kids.push(el('h2', { textContent: 'Classes to unlock' }), el('div', { className: 'cards small' }, ...shut.map(card)));
-    }
-    const keys = [['W A S D', 'move'], ['Mouse', 'aim, hold to shoot'], ['Space', 'dash, nothing can hit you while you do'], ['Right click', 'use your skill'], ['R', 'enter a portal'], ['Mouse wheel', 'zoom'], ['N', 'sound effects on or off'], [', and .', 'change radio station'], ['P', 'radio on or off'], ['T', 'people nearby, trading'], ['G', 'guild'], ['B', 'pets'], ['J', 'season quests and rewards'], ['K', 'stars and permanent boosts'], ['O', 'shop, at the Hearth'], ['L', 'change how the game looks (Shift + L goes back)'], ['F and V', 'drink a health or magic potion'], ['H', 'escape to the Hearth'], ['Q and E', 'turn the camera'], ['M', 'full map, click beacons to travel'], ['I', 'keep shooting without holding']];
-    const help = el('ol', { style: 'list-style:none;padding:0' }, ...keys.map(([a, b]) => el('li', {}, el('kbd', { textContent: a }), ` ${b}`)));
-    const top = m.legends.length ? el('ol', {}, ...m.legends.map((l) => el('li', { textContent: `${l.name}, ${CLASSES[l.cls]?.name.toLowerCase()}: ${l.fame} fame, killed by ${l.killer}` }))) : el('p', { textContent: 'Nobody yet. Earn fame past level 20, then die memorably.' });
-    kids.push(el('div', { className: 'cols' }, el('div', {}, el('h2', { textContent: 'Controls' }), help), el('div', {}, el('h2', { textContent: 'Legends' }), top, el('p', { textContent: `Playing as ${m.name}. ${m.fame} fame, ${countStars(m.best)} stars. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 2.1.` }), el('p', {}, el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })))));
-    this.sheet(...kids);
+    const small = (cards) => el('div', { className: 'cards small' }, ...cards), all = Object.entries(CLASSES), open = all.filter(([k]) => unlocked(k, m.reach)), shut = all.filter(([k]) => !unlocked(k, m.reach));
+    const card = ([k, c]) => { const ok = unlocked(k, m.reach), n = starsFor(m.best?.[k]); return el('button', { className: 'card', disabled: !ok, onclick: () => this.send({ t: 'create', cls: k }) }, el('img', { src: icon(k), alt: '' }), el('span', {}, el('b', { textContent: `${c.name}${n ? ` ${'★'.repeat(n)}` : ''}` }), ok ? c.blurb : `Reach level ${c.needs[1]} with a ${CLASSES[c.needs[0]].name.toLowerCase()}`)); };
+    // One part shows at a time, so the menu fits on a screen.
+    const tabs = {
+      Play: () => [
+        ...(m.chars.length ? [el('h2', { textContent: 'Your characters' }), el('div', { className: 'cards' }, ...m.chars.map((c) => el('button', { className: 'card', onclick: () => this.send({ t: 'play', id: c.id }) }, el('img', { src: icon(c.cls), alt: '' }), el('span', {}, el('b', { textContent: `Play ${CLASSES[c.cls].name.toLowerCase()}` }), `Level ${c.level}`))))] : []),
+        ...(m.chars.length < m.slots ? [el('h2', { textContent: `New character (${m.chars.length} of ${m.slots} slots used)` }), small(open.map(card))] : [])],
+      [`Classes to unlock (${shut.length})`]: shut.length && (() => [small(shut.map(card))]),
+      Controls: () => [el('ul', { className: 'keys' }, ...CONTROLS.map(([a, b]) => el('li', {}, el('kbd', { textContent: a }), el('span', { textContent: b }))))],
+      Legends: () => [m.legends.length ? el('ol', {}, ...m.legends.map((l) => el('li', { textContent: `${l.name}, ${CLASSES[l.cls]?.name.toLowerCase()}: ${l.fame} fame, killed by ${l.killer}` }))) : el('p', { textContent: 'Nobody yet. Earn fame past level 20, then die memorably.' })],
+    };
+    const body = el('div', { className: 'page' }), bar = el('nav', { className: 'tabs', ariaLabel: 'Menu' });
+    const show = (name) => { body.replaceChildren(...tabs[name]()); body.scrollTop = 0; for (const b of bar.children) { b.classList.toggle('on', b.dataset.tab === name); b.ariaCurrent = b.dataset.tab === name ? 'page' : null; } };
+    for (const name of Object.keys(tabs)) if (tabs[name]) { const b = el('button', { textContent: name, onclick: () => show(name) }); b.dataset.tab = name; bar.append(b); }
+    kids.push(bar, body, el('footer', {}, el('span', { textContent: `Playing as ${m.name}. ${m.fame} fame, ${countStars(m.best)} stars. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 2.2.` }), el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })));
+    show('Play'); this.sheet(...kids);
   }
   death(m, back) {
     this.sheet(el('h1', { textContent: 'You died' }), el('p', { textContent: `Your level ${m.level} ${CLASSES[m.cls].name.toLowerCase()} was killed by ${m.by}. That character is gone for good, along with everything it carried.` }), el('p', { textContent: `It earned ${m.own ?? m.fame} fame${m.extra?.length ? `, plus ${m.fame - m.own} in bonuses` : ''}. You have ${m.total} in total, and your vault is untouched.` }), ...(m.extra?.length ? [el('ul', {}, ...m.extra.map(([why, n]) => el('li', { textContent: `${why}: +${n} fame` })))] : []), el('button', { textContent: 'Start again', onclick: back }));
