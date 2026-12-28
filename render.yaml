@@ -1,5 +1,30 @@
-# Hosting on Render: one free web service and one free Postgres database.
+# Hosting on Render: the game, its old address, and one free Postgres database.
 services:
+  - type: web
+    name: domain-of-the-rad-deity
+    runtime: node
+    plan: free
+    region: oregon
+    branch: first-playable
+    buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22.24.0
+      - key: MAX_CLIENTS
+        value: "150"
+      - key: SAVE_SECRET
+        fromService:
+          type: web
+          name: realm-of-the-bad-god
+          envVarKey: SAVE_SECRET
+      - key: DATABASE_URL
+        fromDatabase:
+          name: badgod-saves
+          property: connectionString
   - type: web
     name: realm-of-the-bad-god
     runtime: node

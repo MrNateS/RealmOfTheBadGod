@@ -21,6 +21,17 @@ const ui = new UI(send), panels = new Panels(ui, send);
 const KEY = 'badgod.token';
 const SEAL = 'badgod.save';
 const saved = { get(k = KEY) { try { return localStorage.getItem(k); } catch { return null; } }, set(v, k = KEY) { try { localStorage.setItem(k, v); } catch { /* private window: play as a new guest each time */ } } };
+/** Coming from the game's old address, the link carries the account and settings this browser had there (server/moved.js). */
+function moveIn() {
+  if (!location.hash.startsWith('#from=')) return false;
+  let mine = {}; try { mine = JSON.parse(decodeURIComponent(location.hash.slice(6))) ?? {}; } catch { /* a broken link brings nothing */ }
+  history.replaceState(null, '', location.pathname); const token = mine[KEY], had = saved.get();
+  if (typeof token !== 'string' || token === had) return false;
+  if (had && !confirm('Bring your characters over from the old address? They replace the ones this browser has here.')) return false;
+  for (const [k, v] of Object.entries(mine)) if (k.startsWith('badgod.') && typeof v === 'string') saved.set(v, k);
+  if (!mine[SEAL]) try { localStorage.removeItem(SEAL); } catch { /* storage blocked */ }
+  location.reload(); return true;
+}
 function connect() {
   ui.notice('Domain of the Rad Deity', 'Connecting...');
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`); ws.binaryType = 'arraybuffer';
@@ -298,4 +309,4 @@ export function draw(now) {
 // Small window for tests and debugging.
 window.game = { draw, get world() { return world; }, get stats() { return stats; }, get traffic() { return { down, up }; }, send, view, mouse, keys, panels, ui, paused: false };
 function loop(now) { if (!window.game.paused) draw(now); requestAnimationFrame(loop); }
-connect(); requestAnimationFrame(loop);
+if (!moveIn()) connect(); requestAnimationFrame(loop);

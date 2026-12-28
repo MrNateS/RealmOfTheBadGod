@@ -68,7 +68,7 @@ The songs are from the Free Music Archive under CC BY 4.0 or CC0. CC BY requires
 
 The game keeps its accounts in memory and writes changes in batches (`server/db.js`), to Postgres when `DATABASE_URL` is set and otherwise to one local file. Each browser also keeps a signed copy of its own account. If the database is ever lost, the game restores the account from that copy; the signature stops anyone from editing it.
 
-`render.yaml` describes the hosting: one free web service and one free Postgres database. **Render deletes free databases about 30 days after they are created**, so replace it or upgrade before then. Keep `SAVE_SECRET` the same, or signed copies stop working.
+`render.yaml` describes the hosting: the game, its old address (`server/moved.js` forwards visitors and carries their saved account along; keep it, since the game's `SAVE_SECRET` is read from that service), and one free Postgres database. **Render deletes free databases about 30 days after they are created**, so replace it or upgrade before then. Keep `SAVE_SECRET` the same, or signed copies stop working.
 
 ## Load test
 
