@@ -1,8 +1,11 @@
 export const SIM_MS = 50;          // server simulation step
 export const SEND_EVERY = 2;       // network frame every N steps (10 per second)
 export const INPUT_MS = 100;       // browser sends its input this often
-export const VIEW_R = 15;          // tiles a player can see
+export const VIEW_R = 28;          // tiles a player can see
 export const NEAR_R = 9;           // things beyond this update half as often
+export const FAR_R = 15;           // and beyond this, a quarter as often
+export const SHARE_R = 17;         // kills this close give you experience
+export const DASH = { tiles: 3.5, ms: 140, wait: 2000 };  // a quick burst of movement, any class
 export const POS = 64;             // position precision: 1/64 tile
 export const REALM_CAP = 85;
 export const MAX_LEVEL = 20;

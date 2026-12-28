@@ -19,7 +19,7 @@ You start in the Hearth, a safe hub with your vault. A portal leads to a realm: 
 
 - The server sends a map's seed, and the browser builds the same map from it.
 - An enemy volley is one 8-byte message, however many shots it has. The browser animates them.
-- Players only hear about things within 15 tiles, and only when something changed.
+- Players only hear about things within 28 tiles, less often the further away they are.
 - All art is drawn from text at startup, so there are no image downloads.
 
 The server decides every hit, kill and item. The browser only reports movement, aim and requests.

@@ -61,7 +61,8 @@ addEventListener('keydown', (e) => {
     case 'KeyM': ui.toggleMap(); break;
     case 'KeyI': auto = !auto; ui.log({ kind: 'info', text: auto ? 'Always shooting. Press I to stop.' : 'Hold the mouse button to shoot.' }); break;
     case 'KeyZ': view.yaw = 0; break;
-    case 'Space': if (portal) send({ t: 'enter', id: portal.id }); else skill(); break;
+    case 'Space': dash(); break;
+    case 'KeyR': if (portal) send({ t: 'enter', id: portal.id }); break;
     case 'Escape': if (!$('#bigMap').hidden) ui.toggleMap(false); else if (world.info.kind === 'hearth') send({ t: 'quit' }); break;
   }
   keys.add(e.code);
@@ -73,6 +74,17 @@ addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.client
 canvas.addEventListener('pointerdown', (e) => { document.activeElement?.blur?.(); if (e.button === 0) mouse.down = true; else if (e.button === 2) { mouse.skill = true; skill(); } });
 addEventListener('pointerup', (e) => { if (e.button === 0) mouse.down = false; else if (e.button === 2) mouse.skill = false; });
 addEventListener('contextmenu', (e) => { if (world) e.preventDefault(); });
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.zoomTo = Math.min(2, Math.max(0.8, view.zoomTo * Math.exp(Math.sign(e.deltaY) * Math.min(100, Math.abs(e.deltaY)) * 0.001))); }, { passive: false });
+/** Which way the movement keys point in the world, given the camera. */
+function heading() {
+  const f = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0), r = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
+  const c = Math.cos(view.yaw), s = Math.sin(view.yaw); return [f * c - r * s, f * s + r * c];
+}
+/** Dash the way you are walking, or toward the cursor when standing still. */
+function dash() {
+  let [x, y] = heading(); if (!x && !y) { const [ax, ay] = view.pick(mouse.x, mouse.y); x = ax - world.x; y = ay - world.y; }
+  if (world.dash(performance.now(), x, y)) send({ t: 'dash' });
+}
 let skillAt = 0;
 function skill() { const now = performance.now(); if (!world || now - skillAt < 250) return; skillAt = now; const [x, y] = view.pick(mouse.x, mouse.y); send({ t: 'ability', x, y }); }
 
@@ -97,10 +109,9 @@ export function draw(now) {
   const dt = Math.min(0.25, (now - last) / 1000); last = now;
   if (!world) return;
   if (keys.has('KeyQ')) view.yaw -= dt * 2.2; if (keys.has('KeyE')) view.yaw += dt * 2.2;
-  const f = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0), r = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
-  const c = Math.cos(view.yaw), s = Math.sin(view.yaw), [ax, ay] = view.pick(mouse.x, mouse.y), angle = Math.atan2(ay - world.y, ax - world.x);
+  const [mx, my] = heading(), [ax, ay] = view.pick(mouse.x, mouse.y), angle = Math.atan2(ay - world.y, ax - world.x);
   const ox = world.x, oy = world.y;
-  const packet = world.update(now, dt, { mx: f * c - r * s, my: f * s + r * c, fire: mouse.down || auto, angle });
+  const packet = world.update(now, dt, { mx, my, fire: mouse.down || auto, angle });
   if (packet && ws?.readyState === 1) { ws.send(packet); up += packet.length; }
   if (mouse.skill) skill();
   world.dx = world.x - ox; world.dy = world.y - oy; world.aim = angle;
@@ -117,7 +128,8 @@ export function draw(now) {
     else if (e.kind === KIND.PORTAL) { const d = (e.x - W.x) ** 2 + (e.y - W.y) ** 2; if (d < nd) { nd = d; near = e; } view.shadow(e.x, e.y, 1.6); view.stand('portal', e.x, e.y, 1.7 + Math.sin(now / 300) * 0.05, { tint: PORTAL_TINT[PORTAL_KEYS[e.type]] }); people.push(e); }
     else { view.shadow(e.x, e.y, 0.7); view.stand(BAGS[e.type], e.x, e.y, 0.7 + (e.type === 3 ? Math.sin(now / 150) * 0.06 : 0)); }
   }
-  W.moving = f || r; figure(W, cls, 1, now);
+  for (const p of W.trail) view.stand(cls, p.x, p.y, 1, { flip: W.face < 0, tint: '#a8d8ff', alpha: 0.45 * (1 - (now - p.at) / 260) });
+  W.moving = mx || my; figure(W, cls, 1, now);
   portal = near; ui.prompt(near);
   for (const q of W.shots) view.shot(q.sprite, q.px, q.py, q.size * 1.35, q.sprite === 'star' || q.sprite === 'rockshot' ? now / 120 : q.g, q.color);
   for (const v of W.vfx) {
@@ -139,18 +151,18 @@ export function draw(now) {
       if (e.fx) { const [, y2] = view.project(e.x, e.y, 1.5 * (e.def?.size ?? 1)); status(e.fx, x, y2 - 4); }
     }
   }
-  const me = view.project(W.x, W.y), mx = stats.max?.[0] ?? 1; health(me[0], me[1] + 6, Math.min(1, W.hp / mx), 34, W.hp / mx < 0.35 ? '#ff5a3a' : '#6fdc6a'); status(W.fx, me[0], view.project(W.x, W.y, 1.6)[1] - 4);
+  const me = view.project(W.x, W.y), full = stats.max?.[0] ?? 1, ready = W.dashReady(now); if (ready < 1) { g.fillStyle = '#17131f'; g.fillRect(me[0] - 18, me[1] + 12, 36, 4); g.fillStyle = '#8fdcff'; g.fillRect(me[0] - 17, me[1] + 13, 34 * ready, 2); } health(me[0], me[1] + 6, Math.min(1, W.hp / full), 34, W.hp / full < 0.35 ? '#ff5a3a' : '#6fdc6a'); status(W.fx, me[0], view.project(W.x, W.y, 1.6)[1] - 4);
   for (const e of [...people, W.ents.get(W.you)]) if (e?.said && now - e.saidAt < 5000) { const p = e.id === W.you ? W : e, [x, y] = view.project(p.x, p.y, 2); label(g, e.said.length > 48 ? `${e.said.slice(0, 47)}…` : e.said, x, y, '#ffffff', 13); }
   for (const d of W.texts) { const k = (now - d.at) / 900, [x, y] = view.project(d.x, d.y, d.z + k); g.globalAlpha = Math.min(1, 2 - k * 2); label(g, d.text, x, y, d.color, 15); } g.globalAlpha = 1;
   if (quest) {
     const live = W.ents.get(quest.id), qx = live?.x ?? quest.x, qy = live?.y ?? quest.y, dist = Math.hypot(qx - W.x, qy - W.y);
-    if (dist > 11) {
+    if (dist > 8 * view.zoom) {
       const a = Math.atan2(qy - W.y, qx - W.x) - view.yaw, R = Math.min(view.w, view.h) * 0.33, x = view.w / 2 + Math.cos(a) * R, y = view.h / 2 + Math.sin(a) * R * 0.8;
       g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = '#ff5a4a'; g.strokeStyle = '#17131f'; g.lineWidth = 3; g.beginPath(); g.moveTo(14, 0); g.lineTo(-8, -9); g.lineTo(-3, 0); g.lineTo(-8, 9); g.closePath(); g.stroke(); g.fill(); g.restore();
       label(g, `${quest.name}, ${Math.round(dist)} tiles`, x, y + 24, '#ffd0c4', 12);
     }
   }
-  if (stats.max && W.hp / mx < 0.35 && W.hp > 0 && !W.safe) { const v = g.createRadialGradient(view.w / 2, view.h / 2, view.h * 0.35, view.w / 2, view.h / 2, view.h * 0.75); v.addColorStop(0, 'rgba(190,30,30,0)'); v.addColorStop(1, `rgba(190,30,30,${0.35 + Math.sin(now / 160) * 0.1})`); g.fillStyle = v; g.fillRect(0, 0, view.w, view.h); }
+  if (stats.max && W.hp / full < 0.35 && W.hp > 0 && !W.safe) { const v = g.createRadialGradient(view.w / 2, view.h / 2, view.h * 0.35, view.w / 2, view.h / 2, view.h * 0.75); v.addColorStop(0, 'rgba(190,30,30,0)'); v.addColorStop(1, `rgba(190,30,30,${0.35 + Math.sin(now / 160) * 0.1})`); g.fillStyle = v; g.fillRect(0, 0, view.w, view.h); }
 
   ui.vitals(W.hp, W.mp); ui.countdown(t);
   if (now - mapAt > 100) { mapAt = now; ui.drawMap(false, view.yaw, quest); const v = W.map.vault; ui.setVaultNear(!!v && Math.hypot(v.x - W.x, v.y - W.y) < 2.9); }

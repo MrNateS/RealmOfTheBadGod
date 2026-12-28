@@ -157,6 +157,7 @@ export class Game {
       case 'drop': return p.drop(m.ref);
       case 'pot': return p.quick(m.k);
       case 'ability': return p.ability(m.x, m.y);
+      case 'dash': return p.dash();
       case 'enter': return this.enterPortal(p, m.id);
       case 'hearth': if (p.world.kind !== 'hearth') this.toHearth(p); return;
       case 'travel': return p.travel(m.i);

@@ -1,4 +1,4 @@
-import { KIND, FX, VFX, BAG, MAX_LEVEL, MAX_POTS, MAX_REWIND_MS, SIM_MS, PLAYER_GRACE_MS } from '../shared/constants.js';
+import { KIND, FX, VFX, BAG, MAX_LEVEL, MAX_POTS, MAX_REWIND_MS, SIM_MS, PLAYER_GRACE_MS, DASH } from '../shared/constants.js';
 import { CLASSES, CLASS_KEYS, STATS, statsAtLevel, xpForLevel, XP_PER_FAME, damageMult, damageTaken, moveSpeed, attackRate, hpRegen, mpRegen, combatTrigger, combatMs } from '../shared/stats.js';
 import { ITEMS, HP_POT, MP_POT, SPELL_SHOT, byKind, canEquip } from '../shared/items.js';
 import { TILES, canStand, tileAt } from '../shared/tiles.js';
@@ -22,7 +22,7 @@ export class Player {
     Object.assign(this, { level, xp, fameXp, pots, equip, inv, hpPots, mpPots });
     this.fx = 0; this.fxUntil = new Map(); this.hits = []; this.known = new Map(); this.seenTick = 0;
     this.refresh(); this.hp = this.max[0]; this.mp = this.max[1];
-    this.savedAt = game.now; this.bag = null; this.bagRev = 0; this.jsonBudget = 40; this.nextAbility = 0; this.tpAt = 0; this.portalAt = 0;
+    this.savedAt = game.now; this.bag = null; this.bagRev = 0; this.jsonBudget = 40; this.nextAbility = 0; this.tpAt = 0; this.dashAt = 0; this.portalAt = 0;
     this.fireByte = 255; this.firingUntil = 0; this.chatAt = 0;
   }
   data() { const { level, xp, fameXp, pots, equip, inv, hpPots, mpPots } = this; return { level, xp, fameXp, pots, equip, inv, hpPots, mpPots }; }
@@ -97,7 +97,7 @@ export class Player {
     const x0 = this.x, y0 = this.y, t0 = this.viewT;
     // Allowed distance builds up with time, so bursts after a network hiccup are fine but speed hacks are not.
     const road = TILES[tileAt(w.map, x0, y0)].speed ?? 1, road2 = TILES[tileAt(w.map, m.x, m.y)].speed ?? 1;
-    this.credit = Math.min(4, this.credit + moveSpeed(this.max[4], this.fx & ~FX.SLOWED) * Math.max(road, road2, 1) * dt / 1000 * 1.1 + 0.02);
+    this.credit = Math.min(now < this.dashAt - DASH.wait + 700 ? 4 + DASH.tiles : 4, this.credit + moveSpeed(this.max[4], this.fx & ~FX.SLOWED) * Math.max(road, road2, 1) * dt / 1000 * 1.1 + 0.02);
     const d = Math.sqrt(dist2(m.x, m.y, x0, y0));
     if (d > 0) {
       if (d <= this.credit && canStand(w.map, m.x, m.y)) { this.x = m.x; this.y = m.y; this.credit -= d; w.place(this); }
@@ -180,6 +180,12 @@ export class Player {
   }
 
   // ------------------------------------------------------------- actions ---
+  /** Allow one burst of extra distance. The browser does the moving; input() still checks it. */
+  dash() {
+    const now = this.game.now;
+    if (now < this.dashAt - 150 || this.fx & FX.PARALYZED) return;   // small allowance for uneven networks
+    this.dashAt = now + DASH.wait; this.credit += DASH.tiles;
+  }
   ability(x, y) {
     const it = ITEMS[this.equip[1]], now = this.game.now, w = this.world;
     if (!it || w.safe || now < this.nextAbility || !Number.isFinite(x) || !Number.isFinite(y)) return;

@@ -2,13 +2,13 @@ import { generate } from '../shared/mapgen.js';
 import { T, isSolid, flightTime } from '../shared/tiles.js';
 import { E, BIOMES, BIOME_ENEMIES, DUNGEONS, PORTAL_KEYS, shotAngle } from '../shared/enemies.js';
 import { HP_POT, MP_POT, STAT_POTS, UT, GEAR_KINDS, byKind } from '../shared/items.js';
-import { KIND, FX, VFX, BAG, SIM_MS, VIEW_R, NEAR_R, CLOSE_MS, POS } from '../shared/constants.js';
+import { KIND, FX, VFX, BAG, SIM_MS, VIEW_R, NEAR_R, FAR_R, SHARE_R, CLOSE_MS, POS } from '../shared/constants.js';
 import { CLASSES, damageTaken } from '../shared/stats.js';
 import { q, packAngle, unpackAngle, Writer, writeEnter, SEC } from '../shared/protocol.js';
 import { clamp, dist2 } from '../shared/util.js';
 
 const CELL = 8;
-const ACTIVE_R = 22;                       // enemies further than this from everyone sleep
+const ACTIVE_R = VIEW_R + 4;                       // enemies further than this from everyone sleep
 const REALM_GOAL = Number(process.env.REALM_GOAL) || 4000;
 const ENEMY_DENSITY = Number(process.env.ENEMY_DENSITY) || 1 / 95;  // enemies per land tile
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -135,7 +135,7 @@ export class World {
   }
   spawnGroup(biome) {
     const i = pick(this.land[biome]), x = (i % this.map.w) + 0.5, y = Math.floor(i / this.map.w) + 0.5;
-    if (dist2(x, y, this.map.spawn.x, this.map.spawn.y) < 14 * 14 || this.playersNear(x, y, 19).length) return;
+    if (dist2(x, y, this.map.spawn.x, this.map.spawn.y) < 14 * 14 || this.playersNear(x, y, VIEW_R + 3).length) return;
     const def = pick(BIOME_ENEMIES[biome]);
     const n = def.group[0] + Math.floor(Math.random() * (def.group[1] - def.group[0] + 1));
     for (let k = 0; k < n; k++) {
@@ -351,7 +351,7 @@ export class World {
     this.vfx(VFX.DEATH, e.x, e.y, def.size);
     if (def.biome) this.count[def.biome]--;
     if (e.parent) e.parent.kids--;
-    for (const p of this.playersNear(e.x, e.y, VIEW_R + 2)) p.gainXp(def.xp);
+    for (const p of this.playersNear(e.x, e.y, SHARE_R)) p.gainXp(def.xp);
     if (def.loot.length) {
       const need = def.role ? e.maxHp * Math.min(0.02, 0.15 / e.crowd) : 1;
       for (const p of this.players.values()) if ((e.dmg.get(p.account.id) ?? 0) >= need) this.rollLoot(def, p, e.x, e.y);
@@ -422,7 +422,7 @@ export class World {
         }
         k.seen = seen;
         if (e === p || e.kind > KIND.ENEMY) continue;
-        if (k.pos !== pos && (d < NEAR_R * NEAR_R || (seen + e.id) & 1) && move.length < 250) { k.pos = pos; move.push(e); }
+        if (k.pos !== pos && (seen + e.id) % (d < NEAR_R * NEAR_R ? 1 : d < FAR_R * FAR_R ? 2 : 4) === 0 && move.length < 250) { k.pos = pos; move.push(e); }
         if (k.hp !== e.hpByte && hp.length < 250) { k.hp = e.hpByte; hp.push(e); }
         if (k.fx !== e.fx && eff.length < 250) { k.fx = e.fx; eff.push(e); }
         if (e.kind === KIND.PLAYER) { const f = now < e.firingUntil ? e.fireByte : 255; if (k.fire !== f && fire.length < 250) { k.fire = f; fire.push(e.id, f); } }

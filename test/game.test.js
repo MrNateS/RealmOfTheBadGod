@@ -91,6 +91,14 @@ test('speed hacks and wall walking are refused', () => {
   const x = a.p.x; a.p.input({ viewT: game.now, x: x + 30, y: a.p.y, shots: [] });
   assert.equal(a.p.x, x); assert.ok(a.last('pos'));
 });
+test('a dash gives one burst of distance, then has to recharge', () => {
+  const { game, run, join } = setup(), a = join('warrior', 'Dasher'), h = game.hearths[0]; run(100); a.p.enter(h, 24, 32); run(100);
+  const hop = (d) => { const y = a.p.y; a.p.input({ viewT: game.now, x: a.p.x, y: y - d, shots: [] }); return y - a.p.y; };
+  hop(0.5); run(100); assert.equal(hop(3.4), 0, 'too far without a dash');
+  run(100); a.say({ t: 'dash' }); assert.ok(hop(3.4) > 3); run(100);
+  a.say({ t: 'dash' }); assert.equal(hop(3.4), 0, 'still recharging');
+  run(2100); hop(0.1); run(100); a.say({ t: 'dash' }); assert.ok(hop(3.4) > 3);
+});
 test('items cannot be copied, worn by the wrong class, or pulled from afar', () => {
   const { game, join } = setup(), a = join('wizard', 'Thief'), p = a.p, sword = ITEMS.find((i) => i.kind === 'sword').id;
   p.inv[0] = sword; p.swap('i0', 'e0'); assert.equal(p.inv[0], sword);

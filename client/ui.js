@@ -3,6 +3,7 @@ import { ITEMS, HP_POT, MP_POT, canEquip, describe } from '../shared/items.js';
 import { CLASSES, STAT_LABEL } from '../shared/stats.js';
 import { TILES } from '../shared/tiles.js';
 import { BIOMES } from '../shared/enemies.js';
+import { VIEW_R } from '../shared/constants.js';
 import { icon } from './sprites.js';
 
 export const $ = (s) => document.querySelector(s);
@@ -86,7 +87,7 @@ export class UI {
     const l = $('#log'); l.append(p); while (l.children.length > 40) l.firstChild.remove();
     setTimeout(() => { p.style.opacity = 0.55; }, 15000);
   }
-  prompt(p) { const b = $('#prompt'), id = p?.id ?? 0; if (b.dataset.id === String(id) && b.dataset.n === p?.name) return; b.dataset.id = id; b.dataset.n = p?.name ?? ''; b.hidden = !p; if (p) { b.textContent = `Enter ${p.name} (Space)`; b.onclick = () => this.send({ t: 'enter', id }); } }
+  prompt(p) { const b = $('#prompt'), id = p?.id ?? 0; if (b.dataset.id === String(id) && b.dataset.n === p?.name) return; b.dataset.id = id; b.dataset.n = p?.name ?? ''; b.hidden = !p; if (p) { b.textContent = `Enter ${p.name} (R)`; b.onclick = () => this.send({ t: 'enter', id }); } }
 
   // ----------------------------------------------------------------- map ---
   setWorld(w) {
@@ -101,7 +102,7 @@ export class UI {
   toggleMap(on = $('#bigMap').hidden) { $('#bigMap').hidden = !on; if (on) this.drawMap(true); }
   drawMap(big, yaw = 0, quest = null) {
     const w = this.world; if (!w) return; const m = w.map;
-    this.fogG.beginPath(); this.fogG.arc(w.x, w.y, 15, 0, 7); this.fogG.fill();
+    this.fogG.beginPath(); this.fogG.arc(w.x, w.y, VIEW_R, 0, 7); this.fogG.fill();
     const c = big ? $('#bigMap canvas') : $('#map'), g = c.getContext('2d'), S = c.width, k = big ? S / Math.max(m.w, m.h) : 1.9;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, S, S); g.imageSmoothingEnabled = false;
     if (big) g.setTransform(k, 0, 0, k, 0, 0); else { g.translate(S / 2, S / 2); g.rotate(-yaw); g.scale(k, k); g.translate(-w.x, -w.y); }
@@ -126,7 +127,7 @@ export class UI {
     }
     if (m.chars.length) kids.push(el('h2', { textContent: 'Your characters' }), el('div', { className: 'cards' }, ...m.chars.map((c) => el('button', { className: 'card', onclick: () => this.send({ t: 'play', id: c.id }) }, el('img', { src: icon(c.cls), alt: '' }), el('span', {}, el('b', { textContent: `Play ${CLASSES[c.cls].name.toLowerCase()}` }), `Level ${c.level}`)))));
     if (m.chars.length < m.slots) kids.push(el('h2', { textContent: 'New character' }), el('div', { className: 'cards' }, ...Object.entries(CLASSES).map(([k, c]) => el('button', { className: 'card', onclick: () => this.send({ t: 'create', cls: k }) }, el('img', { src: icon(k), alt: '' }), el('span', {}, el('b', { textContent: c.name }), c.blurb)))));
-    const keys = [['W A S D', 'move'], ['Mouse', 'aim, hold to shoot'], ['Right click', 'use your skill'], ['F and V', 'drink a health or magic potion'], ['H', 'escape to the Hearth'], ['Q and E', 'turn the camera'], ['M', 'full map, click beacons to travel'], ['I', 'keep shooting without holding']];
+    const keys = [['W A S D', 'move'], ['Mouse', 'aim, hold to shoot'], ['Space', 'dash'], ['Right click', 'use your skill'], ['R', 'enter a portal'], ['Mouse wheel', 'zoom'], ['F and V', 'drink a health or magic potion'], ['H', 'escape to the Hearth'], ['Q and E', 'turn the camera'], ['M', 'full map, click beacons to travel'], ['I', 'keep shooting without holding']];
     const help = el('ol', { style: 'list-style:none;padding:0' }, ...keys.map(([a, b]) => el('li', {}, el('kbd', { textContent: a }), ` ${b}`)));
     const top = m.legends.length ? el('ol', {}, ...m.legends.map((l) => el('li', { textContent: `${l.name}, ${CLASSES[l.cls]?.name.toLowerCase()}: ${l.fame} fame, killed by ${l.killer}` }))) : el('p', { textContent: 'Nobody yet. Earn fame past level 20, then die memorably.' });
     kids.push(el('div', { className: 'cols' }, el('div', {}, el('h2', { textContent: 'Controls' }), help), el('div', {}, el('h2', { textContent: 'Legends' }), top, el('p', { textContent: `Playing as ${m.name}. ${m.fame} fame. ${m.online} online.` }))));

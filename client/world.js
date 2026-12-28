@@ -1,6 +1,6 @@
 // What this browser knows about the world, and the shots it is animating.
 import { generate } from '../shared/mapgen.js';
-import { KIND, FX, INPUT_MS } from '../shared/constants.js';
+import { KIND, FX, INPUT_MS, DASH } from '../shared/constants.js';
 import { ENEMIES, ATTACKS, shotAngle } from '../shared/enemies.js';
 import { ITEMS, SPELL_SHOT } from '../shared/items.js';
 import { TILES, tileAt, slide, flightTime } from '../shared/tiles.js';
@@ -18,6 +18,7 @@ export class ClientWorld {
     this.stats = stats; this.onEvent = onEvent; this.hp = this.mp = 0; this.fx = 0;
     this.clock = null; this.t = msg.now; this.nextShot = 0; this.pending = []; this.sentAt = 0; this.w = new Writer(64);
     this.moving = false; this.face = 1; this.walk = 0; this.firedAt = -1e9;
+    this.dashAt = -1e9; this.dashDir = [0, 0]; this.trail = [];
   }
   get playing() { return this.clock !== null; }
 
@@ -66,6 +67,13 @@ export class ClientWorld {
     for (let i = 0; i < it.shot.n; i++) this.addShot(it.shot, x, y, angle, i, t, look[0], mine ? look[1] : '#9fb4c8', true);
   }
 
+  /** How ready the dash is, 0 to 1. */
+  dashReady(now) { return Math.min(1, (now - this.dashAt) / DASH.wait); }
+  dash(now, dx, dy) {
+    if (!this.playing || this.dashReady(now) < 1 || this.fx & FX.PARALYZED) return false;
+    const len = Math.hypot(dx, dy) || 1; this.dashDir = [dx / len, dy / len]; this.dashAt = now; this.dashLeft = DASH.tiles; return true;
+  }
+
   /** Move, shoot and advance everything to this moment. Returns an input packet when one is due. */
   update(now, dt, input) {
     if (!this.playing) return null;
@@ -77,6 +85,12 @@ export class ClientWorld {
       [this.x, this.y] = slide(this.map, this.x, this.y, mx * d, my * d);
       this.walk += dt * 9;
     }
+    if (this.dashLeft > 0) {
+      const d = Math.min(this.dashLeft, DASH.tiles * dt * 1000 / DASH.ms); this.dashLeft -= d;
+      this.trail.push({ x: this.x, y: this.y, at: now });
+      [this.x, this.y] = slide(this.map, this.x, this.y, this.dashDir[0] * d, this.dashDir[1] * d);
+    }
+    if (this.trail.length) this.trail = this.trail.filter((p) => now - p.at < 260);
     if (input.fire && !this.safe && t >= this.nextShot && this.stats.weapon != null) {
       const gap = 1000 / attackRate(max[5], this.fx); this.nextShot = Math.max(this.nextShot + gap, t);
       const a = packAngle(input.angle); this.weaponShots(this.stats.weapon, this.x, this.y, unpackAngle(a), t, true);
