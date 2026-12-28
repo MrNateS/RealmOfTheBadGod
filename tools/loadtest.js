@@ -11,7 +11,7 @@ import { readFrame, writeInput, Writer, packAngle } from '../shared/protocol.js'
 import { attackRate, moveSpeed } from '../shared/stats.js';
 import { KIND } from '../shared/constants.js';
 
-const CLASSES = ['wizard', 'priest', 'warrior', 'tinker', 'duelist', 'witch'];
+const CLASSES = ['wizard', 'priest', 'warrior', 'tinker', 'duelist', 'witch'];   // the ones a new player can pick
 const maps = new Map();
 const mapFor = (kind, seed) => { const k = kind + seed; if (!maps.has(k)) maps.set(k, generate(kind, seed)); return maps.get(k); };
 const letters = (n) => { let s = ''; do { s += String.fromCharCode(97 + n % 26); n = Math.floor(n / 26); } while (n); return s; };

@@ -13,7 +13,20 @@ Open a second browser profile to see two players together. `npm test` runs the a
 
 ## How it plays
 
-You start in the Hearth, a safe hub with your vault. A portal leads to a realm: one large island with six regions that get harder as you go north. Free each region's beacon to travel there, beat the champions, and fill the realm score. Then the realm closes and everyone inside is pulled into the Rad Deity's castle. If you die, that character is gone; the vault stays.
+You start in the Hearth, a safe hub with your vault. A portal leads to a realm: one large island with 21 regions that get harder as you go north. Free each region's beacon to travel there, beat the champions, and fill the realm score. Then the realm closes and everyone inside is pulled into the Rad Deity's castle. If you die, that character is gone; the vault stays.
+
+**Classes.** Six are open from the start. The other 14 unlock by levelling, each from the class named on its card.
+
+**Dungeons.** Sixteen, each opened by the creatures of its region. After the Rad Deity falls in his castle, an Unsigned Invitation opens a harder fight below it, and that one can drop the key to the last.
+
+**Account.** Fame earns stars (shown beside your name), and buys eggs, essences, vault space and character slots at the Hearth. Clearing certain dungeons with every stat at its limit raises one stat of that class for good. A season lasts a calendar month and is worked out from the date (`shared/progress.js`), so nobody has to start it.
+
+**Social.** Trades need both sides to accept the same offer, and are saved together. Each guild is one saved document. Pets are drawn by each browser; the server only sends which kind follows whom.
+
+| Key | Opens |
+| --- | --- |
+| `T` `G` `B` | People and trading, guild, pets |
+| `J` `K` `L` | Season, stars and boosts, shop |
 
 ## How it stays light on traffic
 
@@ -67,6 +80,6 @@ The game keeps its accounts in memory and writes changes in batches (`server/db.
 
 ## Layout
 
-- `shared/` rules, items, enemies, map generator and network format, used by both sides
+- `shared/` rules, items, enemies (`regions.js` and `depths.js` hold the later ones), map generator and network format, used by both sides
 - `server/` the game itself, saves and web server
 - `client/` drawing, controls and panels
