@@ -15,11 +15,14 @@ const mix = (a, b, k) => a.map((x, i) => x + (b[i] - x) * k);
 const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 
 // lamps() is the light from everything that glows, sunlit() how much sun reaches a spot.
-const HEAD = `uniform sampler2D tLight; uniform vec3 SUN,SUNC,AMB; 
+const HEAD = `uniform sampler2D tLight,tShade; uniform vec3 SUN,SUNC,AMB; 
 vec3 lamps(vec2 u){ vec3 l=texture2D(tLight,u).rgb; float m=max(l.r,max(l.g,l.b)); return m<.001?vec3(0.):l*(1.-exp(-m))/m; }
 bool figure(vec2 u){ vec4 m=mask(u); return m.g+m.b>.5; }
-float sunlit(vec3 w,float len,float jt){ if(SUNC.r+SUNC.g+SUNC.b<.02||mask(v).r>.1) return 1.; for(int i=0;i<16;i++){ vec3 p=w+vec3(0.,.04,0.)+SUN*(.12+(float(i)+jt)*len/16.); vec4 h=VP*vec4(p,1.); vec3 s=h.xyz/h.w*.5+.5; vec4 m=mask(s.xy); if(m.g+m.b<.5) continue; vec3 o=W(s.xy); float dz=o.z-p.z; if(dz>.02&&dz<.75&&o.y>.12) return figure(v)?1.-.3*(1.-float(i)/22.):float(i)/22.; } return 1.; }
+// How much sun reaches this spot. The shadow picture holds the sum in r and how much ground was counted in g, so figures never smear into it.
+float sunlit(){ vec2 k=texture2D(tShade,v).rg; float s=k.g>.02?k.r/k.g:1.; return figure(v)?.7+.3*s:s; }
 `;
+// Shadows on the ground: step toward the sun and see if something stands in the way. They fade with distance and are blurred afterwards.
+const SHADE = `if(figure(v)||mask(v).r>.1) c=vec3(0.); else { vec3 w=W(v); float s=1.,jt=h1(gl_FragCoord.xy); for(int i=0;i<16;i++){ vec3 p=w+vec3(0.,.04,0.)+SUN*(.04+(float(i)+jt)*.3125); vec4 h=VP*vec4(p,1.); vec3 q=h.xyz/h.w*.5+.5; vec4 m=mask(q.xy); if(m.g+m.b<.5) continue; vec3 o=W(q.xy); float dz=o.z-p.z; if(dz>-.02&&dz<.75&&o.y>.05) { s=float(i)/22.; break; } } c=vec3(s,1.,0.); }`;
 // Shots stay bright whatever the hour, and so do the circles where a bomb will land.
 const KEEP = 'vec4 kp=mask(v); vec3 o0=raw(v); if(kp.r>.1) c=kp.r>.4?o0*1.12:o0; else if(kp.a>.5) c=mix(c,o0,.55);';
 const LIT = 'li=mix(li,max(li,vec3(.45)),step(.5,mask(v).g)); c=o*li+(o*.95+.05)*l*(1.15-.72*min(1.,lum(li)));';
@@ -28,14 +31,14 @@ const LIT = 'li=mix(li,max(li,vec3(.45)),step(.5,mask(v).g)); c=o*li+(o*.95+.05)
 export const OPEN_SKY = {
   sky: { night: ['#39456f', '#33406a'], dawn: ['#8a6f8f', '#ffb27a'], day: ['#a9b3c4', '#6d6652'], dusk: ['#7d5f8a', '#ff8f5a'] },
   room: '#c8c2d6', lamp: ['#ffd9a8', 5.5, 0.5], reach: 1.15, power: 1.05,
-  body: `vec3 w=W(v),o=c,l=lamps(v); vec3 li=AMB+SUNC*sunlit(w,5.,h1(gl_FragCoord.xy)); ${LIT}`,
+  body: `vec3 o=c,l=lamps(v); vec3 li=AMB+SUNC*sunlit(); ${LIT}`,
 };
 const NAMES = ['night', 'night', 'dawn', 'day', 'day', 'dusk', 'night', 'night'], AT = [0, 0.2, 0.27, 0.37, 0.64, 0.745, 0.83, 1];
 /** Light at an hour from 0 to 1, where 0 is midnight and 0.5 is noon. */
 export function skyAt(style, hour) {
   const h = ((hour % 1) + 1) % 1, i = AT.findIndex((a, k) => h < AT[k + 1]), k = (h - AT[i]) / (AT[i + 1] - AT[i]), a = style.sky[NAMES[i]], b = style.sky[NAMES[i + 1]];
   const night = h < 0.25 || h >= 0.75, turn = (night ? h + 0.25 : h - 0.25) % 1 * 2 * Math.PI, up = Math.max(0, Math.sin(turn));   // the moon rises as the sun sets
-  const dir = new THREE.Vector3(Math.cos(turn), 0.3 + up * 0.75, -0.5).normalize();
+  const dir = new THREE.Vector3(Math.cos(turn), 0.3 + up * 0.42, -0.5).normalize();
   return { all: mix(rgb(a[0]), rgb(b[0]), k), sun: mix(rgb(a[1]), rgb(b[1]), k).map((x) => x * smooth(0.02, 0.22, up)), dir, dark: 1 - smooth(0.2, 0.32, h) + smooth(0.7, 0.83, h) };
 }
 
@@ -43,7 +46,8 @@ export function skyAt(style, hour) {
 export class Lights {
   constructor(view, filters) {
     this.view = view; this.filters = filters; this.style = null; this.n = 0; this.hour = 0.5; this.built = new Map();
-    this.u = { tLight: { value: null }, SUN: { value: new THREE.Vector3(0, 1, 0) }, SUNC: { value: new THREE.Vector3() }, AMB: { value: new THREE.Vector3(1, 1, 1) }, CR: { value: new THREE.Vector3(1, 0, 0) }, CU: { value: new THREE.Vector3(0, 1, 0) }, LR: { value: new THREE.Vector2() } };
+    this.u = { tLight: { value: null }, tShade: { value: null }, SUN: { value: new THREE.Vector3(0, 1, 0) }, SUNC: { value: new THREE.Vector3() }, AMB: { value: new THREE.Vector3(1, 1, 1) }, CR: { value: new THREE.Vector3(1, 0, 0) }, CU: { value: new THREE.Vector3(0, 1, 0) }, LR: { value: new THREE.Vector2() } };
+    this.shade = filters.shader(HEAD, SHADE, this.u); this.sun = 0;   // how strongly the sun or moon casts shadows, 0 to 1
     const g = this.geo = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     this.data = new Float32Array(MAX * STRIDE); this.buf = new THREE.InstancedInterleavedBuffer(this.data, STRIDE); this.buf.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('iAt', new THREE.InterleavedBufferAttribute(this.buf, 4, 0)); g.setAttribute('iCol', new THREE.InterleavedBufferAttribute(this.buf, 4, 4));
@@ -62,12 +66,13 @@ export class Lights {
 
   /** Start a frame. `kind` is the kind of place, `t` the shared game clock. */
   begin(kind, t) {
-    this.n = 0; if (!this.style) return; const out = !DUNGEONS[kind] && kind !== 'castle', u = this.u;
+    this.n = 0; this.sun = 0; if (!this.style) return; const out = !DUNGEONS[kind] && kind !== 'castle', u = this.u;
     this.hour = this.fixed ?? (t / DAY + MORNING) % 1; const s = skyAt(this.style, this.hour);
     if (!out) { s.all = mix(rgb(this.style.room), mix([1, 1, 1], rgb(DUNGEONS[kind]?.tint ?? '#ffffff'), 0.5).map((x, i) => x * rgb(this.style.room)[i]), 0.7); s.sun = [0, 0, 0]; s.dark = 1; }
     // A look with light of its own keeps it, and any other look gets gentler nights so it stays readable.
     const look = this.filters.look?.filters; if (look) { const own = look.some(([n]) => n === 'night' || n === 'sun'); s.all = mix(s.all, [1, 1, 1], own ? 1 : 0.6); if (own) { s.sun = [0, 0, 0]; s.dark = 0; } }
     u.AMB.value.set(...s.all); u.SUNC.value.set(...s.sun); u.SUN.value.copy(s.dir); this.dark = s.dark;
+    this.sun = smooth(0.03, 0.2, (s.sun[0] + s.sun[1] + s.sun[2]) / 3);
   }
   /** A light at a spot: how far it reaches in tiles, its color and how strong it is. */
   add(x, y, z, reach, color, power) {
@@ -112,10 +117,11 @@ export class Lights {
   }
 
   /** Add up the lights of this frame. Drawn at half size, since light has no fine detail. */
-  gather(to) {
+  gather(to, shade, spare) {
     const e = this.view.camera.matrixWorld.elements, u = this.u, gl = this.view.gl; u.CR.value.set(e[0], e[1], e[2]); u.CU.value.set(e[4], e[5], e[6]); u.LR.value.set(to.width, to.height); u.tLight.value = to.texture;
     this.geo.instanceCount = this.n; this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, this.n * STRIDE); this.buf.needsUpdate = true;
     const bg = gl.getClearColor(this.bg ??= new THREE.Color()); gl.setClearColor(0x000000, 0); gl.setRenderTarget(to); gl.clear(); if (this.n) gl.render(this.scene, this.view.camera); gl.setClearColor(bg, 1);
+    u.tShade.value = shade.texture; if (this.sun > 0) { this.filters.pass(this.shade, null, spare); this.filters.soften(spare.texture, shade, spare, 6 * shade.height / 450 * 1.5 / this.view.zoom); }
   }
 }
 // Scenery that gives off light: color, reach, strength.

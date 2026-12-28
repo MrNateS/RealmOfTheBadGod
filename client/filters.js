@@ -171,6 +171,8 @@ export class Filters {
     this.look = look; this.amount = 1; this.chain = look ? this.build(look) : [];
     this.refresh();
   }
+  /** Whether the look draws long shadows of its own. */
+  get casts() { return !!this.look?.filters.some(([n]) => n === 'sun'); }
   /** The extra pictures are only kept while a look or the lighting needs them. */
   get on() { return !!(this.look || this.view.lights?.style); }
   refresh() { if (!this.on) this.free(); else if (!this.a) this.make(); }
@@ -178,7 +180,7 @@ export class Filters {
     const v = this.view, w = Math.round(v.w * v.ratio), h = Math.round(v.h * v.ratio), q = [Math.ceil(w / 4), Math.ceil(h / 4)];
     this.raw = target(w, h, { depthBuffer: true, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
     this.marks = target(w, h, { depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    this.lit = target(w, h); this.lamp = target(w / 2, h / 2, { type: THREE.HalfFloatType }); this.a = target(w, h); this.b = target(w, h); this.s1 = target(...q); this.s2 = target(...q); this.g1 = target(...q); this.g2 = target(...q);
+    this.lit = target(w, h); this.lamp = target(w / 2, h / 2, { type: THREE.HalfFloatType }); this.shade = target(w / 2, h / 2); this.spare = target(w / 2, h / 2); this.a = target(w, h); this.b = target(w, h); this.s1 = target(...q); this.s2 = target(...q); this.g1 = target(...q); this.g2 = target(...q);
     this.u.R.value.set(w, h); this.u.S.value = h / 900;
     this.u.tRaw.value = this.raw.texture; this.u.tDepth.value = this.raw.depthTexture; this.u.tMask.value = this.marks.texture; this.u.tSoft.value = this.s1.texture; this.u.tGlow.value = this.g1.texture;
     this.marker ??= this.makeMarker(v.sprites.material);
@@ -191,7 +193,7 @@ export class Filters {
       fragmentShader: m.fragmentShader.replace('void main(){', 'varying float kind; void main(){ if(kind>3.5&&kind<4.5) discard;')
         .replace(/gl_FragColor=.*?;/, 'gl_FragColor=kind<.5?vec4(0.,0.,1.,0.):kind<1.5?vec4(0.,1.,0.,0.):kind<2.5?vec4(1.,0.,0.,0.):kind<3.5?vec4(.5,0.,0.,0.):kind>6.5?vec4(.15,0.,0.,0.):kind<5.5?vec4(0.):vec4(0.,0.,0.,1.);') });
   }
-  free() { for (const k of ['raw', 'marks', 'lit', 'lamp', 'a', 'b', 's1', 's2', 'g1', 'g2']) { this[k]?.depthTexture?.dispose(); this[k]?.dispose(); this[k] = null; } }
+  free() { for (const k of ['raw', 'marks', 'lit', 'lamp', 'shade', 'spare', 'a', 'b', 's1', 's2', 'g1', 'g2']) { this[k]?.depthTexture?.dispose(); this[k]?.dispose(); this[k] = null; } }
   resize() { if (this.on) { this.free(); this.make(); } }
 
   pass(mat, from, to) { this.u.tSrc.value = from; this.mesh.material = mat; this.view.gl.setRenderTarget(to); this.view.gl.render(this.scene, this.cam); }
@@ -211,7 +213,7 @@ export class Filters {
     if (this.chain.some((s) => s.glow)) { this.pass(this.lamps, this.raw.texture, this.g2); this.soften(this.g2.texture, this.g1, this.s2, 9); }
     let from = this.raw.texture; const light = v.lights?.style;
     if (light) {   // light the frame first, so a look is drawn over the lit picture
-      v.lights.gather(this.lamp); this.u.K.value = 1; this.pass(v.lights.pass, from, this.look ? this.lit : null); if (!this.look) return;
+      v.lights.gather(this.lamp, this.shade, this.spare); this.u.K.value = 1; this.pass(v.lights.pass, from, this.look ? this.lit : null); if (!this.look) return;
       from = this.u.tRaw.value = this.lit.texture;
     }
     this.chain.forEach((s, i) => {

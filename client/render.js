@@ -153,7 +153,8 @@ export class Renderer {
   stand(name, x, y, size, { flip = false, lean = 0, hop = 0, flash = 0, tint = '#ffffff', alpha = 1 } = {}) {
     const f = FRAMES[name], h = size * 1.15; this.push(name, x, y, hop, 0, h * f[2] / f[3], h, lean, flash, rgb(tint), alpha, flip);
   }
-  shadow(x, y, size) { this.push('shadow', x, y, 0.03, 1, size, size * 0.6, 0, 0, BLACK, -0.28, false, IS.SHADOW); }
+  /** The plain oval under things. It gives way to the shadow the sun or moon casts, so nothing has two. */
+  shadow(x, y, size) { const a = 0.28 * (1 - (this.filters.casts ? 1 : this.lights.sun)); if (a > 0.01) this.push('shadow', x, y, 0.03, 1, size, size * 0.6, 0, 0, BLACK, -a, false, IS.SHADOW); }
   shot(name, x, y, size, turn, color, ours) { this.push(name, x, y, 0.45, 1, size, size, turn, 0, rgb(color), 1, false, ours ? IS.OUR_SHOT : IS.ENEMY_SHOT); }
   spark(x, y, z, size, color, alpha) { this.push('dot', x, y, z, 0, size, size, 0, 0, rgb(color), -alpha, false, IS.MARK); }
   /** A tiny bright particle, which stays bright in the dark. */
