@@ -32,9 +32,11 @@ services:
     region: oregon
     branch: first-playable
     buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
-    startCommand: npm start
+    startCommand: node server/moved.js   # only forwards to the new address
     healthCheckPath: /health
     envVars:
+      - key: MOVED_TO
+        value: https://domain-of-the-rad-deity.onrender.com
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
