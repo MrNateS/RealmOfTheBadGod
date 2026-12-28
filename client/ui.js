@@ -1,0 +1,139 @@
+// Panels and menus: plain HTML, updated only when something changes.
+import { ITEMS, HP_POT, MP_POT, canEquip, describe } from '../shared/items.js';
+import { CLASSES, STAT_LABEL } from '../shared/stats.js';
+import { TILES } from '../shared/tiles.js';
+import { BIOMES } from '../shared/enemies.js';
+import { icon } from './sprites.js';
+
+export const $ = (s) => document.querySelector(s);
+/** Build an element; text is always set as text, never as HTML. */
+export function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+const bar = (root, f, text) => { root.querySelector('i').style.width = `${Math.max(0, Math.min(1, f)) * 100}%`; const s = root.querySelector('span'); if (s && s.textContent !== text) s.textContent = text; };
+
+export class UI {
+  constructor(send) {
+    this.send = send; this.inv = null; this.bag = null; this.cls = null; this.nearVault = false; this.drag = null;
+    this.hpBar = $('.hp'); this.mpBar = $('.mp'); this.fog = null;
+    for (const b of document.querySelectorAll('[data-pot]')) { b.querySelector('img').src = icon(`item${b.dataset.pot === 'hp' ? HP_POT : MP_POT}`); b.onclick = () => send({ t: 'pot', k: b.dataset.pot }); }
+    $('#home').onclick = () => send({ t: 'hearth' });
+    $('#mapBtn').onclick = () => this.toggleMap();
+    const big = $('#bigMap canvas');
+    big.onclick = (e) => {
+      const r = big.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height, w = this.world;
+      if (!w) return;
+      let best = 0.05, hit = -1; w.map.beacons.forEach((b, i) => { const d = Math.hypot(b.x / w.map.w - x, b.y / w.map.h - y); if (d < best) { best = d; hit = i; } });
+      if (hit < 0) return;
+      if (w.on[hit]) { send({ t: 'travel', i: hit }); this.toggleMap(false); } else this.log({ kind: 'info', text: 'Defeat that beacon\'s guardian to free it first.' });
+    };
+    addEventListener('pointerup', (e) => this.dropped(e)); addEventListener('pointermove', (e) => this.hover(e));
+  }
+
+  // --------------------------------------------------------------- items ---
+  slot(ref, id, hint = '') {
+    const s = el('div', { className: 'slot' }); s.dataset.ref = ref; s.dataset.hint = hint;
+    if (id === null || id === undefined) { s.classList.add('empty'); return s; }
+    const it = ITEMS[id]; s.dataset.item = id; s.append(el('img', { src: icon(`item${id}`), alt: it.name, draggable: false }));
+    if (it.kind !== 'potion') s.append(el('small', { textContent: it.tier === undefined ? '★' : `T${it.tier}` }));
+    if (this.cls && it.slot !== undefined && !canEquip(CLASSES[this.cls], it, it.slot)) s.classList.add('no');
+    s.onpointerdown = (e) => { if (e.button === 0) { e.preventDefault(); this.drag = { ref, el: s, id }; s.classList.add('drag'); } };
+    return s;
+  }
+  fill(sel, key, items, hints = []) { $(sel).replaceChildren(...items.map((id, i) => this.slot(key + i, id, hints[i] ?? ''))); }
+  setInv(m) {
+    this.inv = m; this.fill('#equipSlots', 'e', m.equip, ['weapon', 'skill', 'armor', 'ring']); this.fill('#invSlots', 'i', m.inv);
+    for (const b of document.querySelectorAll('[data-pot]')) b.querySelector('b').textContent = m[b.dataset.pot === 'hp' ? 'hpPots' : 'mpPots'];
+    if (m.vault) this.fill('#vaultSlots', 'v', m.vault); this.tip(null);
+  }
+  setBag(items) { this.bag = items; $('#loot').hidden = !items; if (items) this.fill('#bagSlots', 'b', items); this.tip(null); }
+  setVaultNear(on) { if (on !== this.nearVault) { this.nearVault = on; $('#vault').hidden = !on; } }
+  dropped(e) {
+    const d = this.drag; if (!d) return; this.drag = null; d.el.classList.remove('drag');
+    const under = document.elementFromPoint(e.clientX, e.clientY), to = under?.closest?.('.slot');
+    if (to?.dataset.ref === d.ref) {
+      // A plain click does the obvious thing for where the item is.
+      if (e.shiftKey && (d.ref[0] === 'i' || d.ref[0] === 'e')) return this.send({ t: 'drop', ref: d.ref });
+      if (d.ref[0] === 'i' && this.nearVault) { const free = this.inv.vault?.indexOf(null) ?? -1; if (free >= 0) return this.send({ t: 'swap', from: d.ref, to: `v${free}` }); }
+      if (d.ref[0] === 'i') return this.send({ t: 'use', ref: d.ref });
+      if (d.ref[0] === 'e') { const free = this.inv.inv.indexOf(null); return free >= 0 && this.send({ t: 'swap', from: d.ref, to: `i${free}` }); }
+      return this.send({ t: 'swap', from: d.ref });
+    }
+    if (to) return this.send({ t: 'swap', from: d.ref, to: to.dataset.ref });
+    if (under?.id === 'view' && (d.ref[0] === 'i' || d.ref[0] === 'e')) this.send({ t: 'drop', ref: d.ref });
+  }
+  hover(e) { const s = e.target.closest?.('.slot'); this.tip(s?.dataset.item === undefined ? null : ITEMS[s.dataset.item], e); }
+  tip(it, e) {
+    const t = $('#tip'); if (!it) { t.hidden = true; return; }
+    if (t.dataset.id !== String(it.id) || t.hidden) {
+      t.dataset.id = it.id; t.replaceChildren(el('b', { textContent: it.name }), ...describe(it).map((d) => el('div', { textContent: d })));
+      if (this.cls && it.slot !== undefined && !canEquip(CLASSES[this.cls], it, it.slot)) t.append(el('em', { textContent: `A ${CLASSES[this.cls].name.toLowerCase()} cannot use this.` }));
+      t.hidden = false;
+    }
+    const r = t.getBoundingClientRect(); t.style.left = `${Math.min(innerWidth - r.width - 8, e.clientX + 14)}px`; t.style.top = `${Math.max(8, e.clientY - r.height - 12)}px`;
+  }
+
+  // --------------------------------------------------------------- vitals ---
+  setStats(s, name, cls) {
+    this.stats = s; this.cls = cls; $('#who').textContent = `${name}, level ${s.level} ${CLASSES[cls].name.toLowerCase()}`;
+    if (s.level < 20) bar($('.xp'), s.xp / s.next, `${Math.floor(s.xp)} / ${s.next} XP`); else bar($('.xp'), 1, `${s.fame} fame`);
+    $('#stats').replaceChildren(...s.max.slice(2).map((v, i) => el('div', { className: s.base[i + 2] >= CLASSES[cls].cap[i + 2] ? 'full' : '' }, el('dt', { textContent: STAT_LABEL[i + 2] }), el('dd', { textContent: v }))));
+  }
+  vitals(hp, mp) { const m = this.stats?.max; if (!m || (hp === this.lh && mp === this.lm && m === this.lx)) return; this.lh = hp; this.lm = mp; this.lx = m; bar(this.hpBar, hp / m[0], `${hp} / ${m[0]}`); bar(this.mpBar, mp / m[1], `${mp} / ${m[1]}`); }
+  setBoss(b) { $('#boss').hidden = !b; if (!b) return; $('#boss b').textContent = b.shield ? `${b.name} (shielded)` : b.name; $('#boss').classList.toggle('shield', b.shield); bar($('#boss .bar'), b.hp / b.max); }
+  setScore(pct, closing, kind) { $('#score').hidden = kind !== 'realm'; bar($('#score'), pct / 100); this.closing = closing; this.kind = kind; if (!closing) $('#scoreText').textContent = kind === 'realm' ? `${pct}% of the way to the Bad God` : kind === 'hearth' ? 'A safe place. Walk to a portal.' : 'Find the boss.'; }
+  countdown(t) { if (this.closing) { const s = Math.max(0, Math.ceil((this.closing - t) / 1000)); const x = `The realm closes in ${s} s`; if ($('#scoreText').textContent !== x) $('#scoreText').textContent = x; } }
+  log(m) {
+    const p = el('p', { className: m.kind }); if (m.from) p.append(el('b', { textContent: `${m.from}: ` })); p.append(m.text);
+    const l = $('#log'); l.append(p); while (l.children.length > 40) l.firstChild.remove();
+    setTimeout(() => { p.style.opacity = 0.55; }, 15000);
+  }
+  prompt(p) { const b = $('#prompt'), id = p?.id ?? 0; if (b.dataset.id === String(id) && b.dataset.n === p?.name) return; b.dataset.id = id; b.dataset.n = p?.name ?? ''; b.hidden = !p; if (p) { b.textContent = `Enter ${p.name} (Space)`; b.onclick = () => this.send({ t: 'enter', id }); } }
+
+  // ----------------------------------------------------------------- map ---
+  setWorld(w) {
+    this.world = w; const m = w.map, c = el('canvas', { width: m.w, height: m.h }), g = c.getContext('2d'), img = g.createImageData(m.w, m.h);
+    const pal = TILES.map((t) => { const n = parseInt(t.color.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; });
+    for (let i = 0; i < m.tiles.length; i++) { const p = pal[m.tiles[i]]; img.data.set([p[0], p[1], p[2], m.tiles[i] ? 255 : 0], i * 4); }
+    g.putImageData(img, 0, 0); this.chart = c;
+    // Unexplored land stays dim in realms and hidden in dungeons.
+    this.fog = el('canvas', { width: m.w, height: m.h }); const f = this.fog.getContext('2d'); f.fillStyle = `rgba(19,18,29,${w.info.kind === 'realm' ? 0.55 : 1})`; if (w.info.kind !== 'hearth') f.fillRect(0, 0, m.w, m.h); f.globalCompositeOperation = 'destination-out'; this.fogG = f;
+    $('#where').textContent = w.info.name; this.toggleMap(false);
+  }
+  toggleMap(on = $('#bigMap').hidden) { $('#bigMap').hidden = !on; if (on) this.drawMap(true); }
+  drawMap(big, yaw = 0, quest = null) {
+    const w = this.world; if (!w) return; const m = w.map;
+    this.fogG.beginPath(); this.fogG.arc(w.x, w.y, 15, 0, 7); this.fogG.fill();
+    const c = big ? $('#bigMap canvas') : $('#map'), g = c.getContext('2d'), S = c.width, k = big ? S / Math.max(m.w, m.h) : 1.9;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, S, S); g.imageSmoothingEnabled = false;
+    if (big) g.setTransform(k, 0, 0, k, 0, 0); else { g.translate(S / 2, S / 2); g.rotate(-yaw); g.scale(k, k); g.translate(-w.x, -w.y); }
+    g.drawImage(this.chart, 0, 0); g.drawImage(this.fog, 0, 0);
+    const dot = (x, y, r, col) => { g.fillStyle = '#1a1628'; g.beginPath(); g.arc(x, y, (r + 1.5) / k, 0, 7); g.fill(); g.fillStyle = col; g.beginPath(); g.arc(x, y, r / k, 0, 7); g.fill(); };
+    m.beacons.forEach((b, i) => { dot(b.x, b.y, big ? 9 : 5, w.on[i] ? '#7fe8ff' : '#6f6a80'); if (big) { g.font = `bold ${14 / k}px sans-serif`; g.textAlign = 'center'; g.lineWidth = 4 / k; g.strokeStyle = '#1a1628'; g.fillStyle = '#fff'; const n = BIOMES[b.biome].name; g.strokeText(n, b.x, b.y - 15 / k); g.fillText(n, b.x, b.y - 15 / k); } });
+    if (!big) for (const e of w.ents.values()) if (e.id !== w.you && e.kind !== 3) dot(e.x, e.y, 2, ['#ffe27a', '#ff6a5a', '#c78bff'][e.kind]);
+    if (quest) dot(quest.x, quest.y, big ? 8 : 4, '#ff5a4a');
+    dot(w.x, w.y, big ? 7 : 4, '#ffffff');
+  }
+
+  // --------------------------------------------------------------- menus ---
+  hideMenu() { $('#screen').replaceChildren(); $('#hud').hidden = false; }
+  sheet(...kids) { $('#hud').hidden = true; $('#tip').hidden = true; this.toggleMap(false); $('#screen').replaceChildren(el('div', { className: 'sheet' }, ...kids)); }
+  lobby(m) {
+    const kids = [el('h1', { textContent: 'Realm of the Bad God' }), el('p', { textContent: 'Fight across the island with everyone who is online. Free the beacons, break his champions, then drag him out of his castle. Death is permanent, but your vault is not lost.' })];
+    if (m.error) kids.push(el('p', { className: 'bad', textContent: m.error }));
+    if (!m.name) {
+      const i = el('input', { maxLength: 12, placeholder: 'Your name', ariaLabel: 'Your name' }), go = () => this.send({ t: 'name', name: i.value.trim() });
+      i.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+      kids.push(el('h2', { textContent: 'Choose a name' }), el('p', { textContent: '2 to 12 letters. It cannot be changed later.' }), el('div', {}, i, ' ', el('button', { textContent: 'Continue', onclick: go }))); this.sheet(...kids); i.focus(); return;
+    }
+    if (m.chars.length) kids.push(el('h2', { textContent: 'Your characters' }), el('div', { className: 'cards' }, ...m.chars.map((c) => el('button', { className: 'card', onclick: () => this.send({ t: 'play', id: c.id }) }, el('img', { src: icon(c.cls), alt: '' }), el('span', {}, el('b', { textContent: `Play ${CLASSES[c.cls].name.toLowerCase()}` }), `Level ${c.level}`)))));
+    if (m.chars.length < m.slots) kids.push(el('h2', { textContent: 'New character' }), el('div', { className: 'cards' }, ...Object.entries(CLASSES).map(([k, c]) => el('button', { className: 'card', onclick: () => this.send({ t: 'create', cls: k }) }, el('img', { src: icon(k), alt: '' }), el('span', {}, el('b', { textContent: c.name }), c.blurb)))));
+    const keys = [['W A S D', 'move'], ['Mouse', 'aim, hold to shoot'], ['Right click', 'use your skill'], ['F and V', 'drink a health or magic potion'], ['H', 'escape to the Hearth'], ['Q and E', 'turn the camera'], ['M', 'full map, click beacons to travel'], ['I', 'keep shooting without holding']];
+    const help = el('ol', { style: 'list-style:none;padding:0' }, ...keys.map(([a, b]) => el('li', {}, el('kbd', { textContent: a }), ` ${b}`)));
+    const top = m.legends.length ? el('ol', {}, ...m.legends.map((l) => el('li', { textContent: `${l.name}, ${CLASSES[l.cls]?.name.toLowerCase()}: ${l.fame} fame, killed by ${l.killer}` }))) : el('p', { textContent: 'Nobody yet. Earn fame past level 20, then die memorably.' });
+    kids.push(el('div', { className: 'cols' }, el('div', {}, el('h2', { textContent: 'Controls' }), help), el('div', {}, el('h2', { textContent: 'Legends' }), top, el('p', { textContent: `Playing as ${m.name}. ${m.fame} fame. ${m.online} online.` }))));
+    this.sheet(...kids);
+  }
+  death(m, back) {
+    this.sheet(el('h1', { textContent: 'You died' }), el('p', { textContent: `Your level ${m.level} ${CLASSES[m.cls].name.toLowerCase()} was killed by ${m.by}. That character is gone for good, along with everything it carried.` }), el('p', { textContent: `It earned ${m.fame} fame. You have ${m.total} in total, and your vault is untouched.` }), el('button', { textContent: 'Start again', onclick: back }));
+  }
+  notice(title, text, label, fn) { this.sheet(el('h1', { textContent: title }), el('p', { textContent: text }), ...(label ? [el('button', { textContent: label, onclick: fn })] : [])); }
+}

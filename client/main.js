@@ -1,0 +1,162 @@
+import { Renderer } from './render.js';
+import { ClientWorld } from './world.js';
+import { UI, $ } from './ui.js';
+import { KIND, FX, FX_NAMES, VFX, VIEW_R } from '../shared/constants.js';
+import { PORTAL_KEYS } from '../shared/enemies.js';
+import { CLASS_KEYS } from '../shared/stats.js';
+
+const view = new Renderer($('#view'), $('#overlay'));
+let ws = null, world = null, stats = {}, name = '', cls = 'wizard', quest = null, kicked = false, down = 0, up = 0;
+const send = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+const ui = new UI(send);
+
+// ----------------------------------------------------------------- network ---
+const KEY = 'badgod.token';
+const saved = { get() { try { return localStorage.getItem(KEY); } catch { return null; } }, set(v) { try { localStorage.setItem(KEY, v); } catch { /* private window: play as a new guest each time */ } } };
+function connect() {
+  ui.notice('Realm of the Bad God', 'Connecting...');
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`); ws.binaryType = 'arraybuffer';
+  ws.onopen = () => send({ t: 'login', token: saved.get() });
+  ws.onmessage = (e) => { down += e.data.byteLength ?? e.data.length; if (typeof e.data === 'string') receive(JSON.parse(e.data)); else world?.frame(e.data, performance.now()); };
+  ws.onclose = (e) => {
+    world = null; if (kicked) return;
+    if (e.code === 4001) return ui.notice('Playing somewhere else', 'This account was opened in another tab or window.', 'Play here instead', connect);
+    if (e.code === 1013) return ui.notice('The game is full', 'Every place is taken right now. Try again in a minute.', 'Try again', connect);
+    ui.notice('Connection lost', 'Your character is saved. Trying again...'); setTimeout(connect, 2000 + Math.random() * 3000);
+  };
+}
+const on = {
+  lobby(m) { saved.set(m.token); name = m.name; world = null; ui.lobby(m); },
+  world(m) {
+    world = new ClientWorld(m, stats, onEvent); quest = null;
+    if (!world.ok) { kicked = true; ws.close(); return ui.notice('This page is out of date', 'The game was updated. Reload to get the new version.', 'Reload', () => location.reload()); }
+    view.setMap(world.map); ui.setWorld(world); ui.setScore(m.score, m.closing, m.kind); ui.setBoss(null); ui.setBag(null); ui.hideMenu();
+  },
+  stats(m) { Object.assign(stats, m); cls = m.cls; ui.setStats(m, name, cls); },
+  inv(m) { stats.weapon = m.equip[0]; stats.equip = m.equip; ui.setInv(m); },
+  bag(m) { ui.setBag(m.items); },
+  pos(m) { if (world) { world.x = m.x; world.y = m.y; } },
+  score(m) { ui.setScore(m.pct, m.closing, 'realm'); },
+  beacon(m) { if (world) world.on[m.i] = true; },
+  boss(m) { ui.setBoss(m.b); },
+  quest(m) { quest = m.q; },
+  chat(m) { ui.log(m); if (m.id && world) { const e = world.ents.get(m.id); if (e) { e.said = m.text; e.saidAt = performance.now(); } } },
+  death(m) { world = null; ui.death(m, () => send({ t: 'lobby' })); },
+};
+function receive(m) { on[m.t]?.(m); }
+function onEvent(kind, n) { if (kind === 'hurt') view.shake = Math.min(1, view.shake + 0.15 + n / (stats.max?.[0] ?? 500)); }
+
+// ---------------------------------------------------------------- controls ---
+const keys = new Set(); const mouse = { x: innerWidth / 2, y: 0, down: false, skill: false }; let auto = false;
+const typing = () => document.activeElement?.tagName === 'INPUT';
+addEventListener('keydown', (e) => {
+  if (e.target.id === 'say') { if (e.key === 'Enter') { const v = e.target.value.trim(); if (v) send({ t: 'chat', text: v }); e.target.value = ''; e.target.blur(); } else if (e.key === 'Escape') e.target.blur(); return; }
+  if (typing() || !world || e.ctrlKey || e.metaKey) return;
+  if (e.key === 'Enter') { e.preventDefault(); return $('#say').focus(); }
+  if (e.code === 'Space') e.preventDefault();
+  if (!e.repeat) switch (e.code) {
+    case 'KeyH': send({ t: 'hearth' }); break;
+    case 'KeyF': send({ t: 'pot', k: 'hp' }); break;
+    case 'KeyV': send({ t: 'pot', k: 'mp' }); break;
+    case 'KeyM': ui.toggleMap(); break;
+    case 'KeyI': auto = !auto; ui.log({ kind: 'info', text: auto ? 'Always shooting. Press I to stop.' : 'Hold the mouse button to shoot.' }); break;
+    case 'KeyZ': view.yaw = 0; break;
+    case 'Space': if (portal) send({ t: 'enter', id: portal.id }); else skill(); break;
+    case 'Escape': if (!$('#bigMap').hidden) ui.toggleMap(false); else if (world.info.kind === 'hearth') send({ t: 'quit' }); break;
+  }
+  keys.add(e.code);
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => { keys.clear(); mouse.down = mouse.skill = false; });
+const canvas = $('#view');
+addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
+canvas.addEventListener('pointerdown', (e) => { document.activeElement?.blur?.(); if (e.button === 0) mouse.down = true; else if (e.button === 2) { mouse.skill = true; skill(); } });
+addEventListener('pointerup', (e) => { if (e.button === 0) mouse.down = false; else if (e.button === 2) mouse.skill = false; });
+addEventListener('contextmenu', (e) => { if (world) e.preventDefault(); });
+let skillAt = 0;
+function skill() { const now = performance.now(); if (!world || now - skillAt < 250) return; skillAt = now; const [x, y] = view.pick(mouse.x, mouse.y); send({ t: 'ability', x, y }); }
+
+// ----------------------------------------------------------------- drawing ---
+let portal = null;
+const BAGS = ['bagPlain', 'bagFine', 'bagEssence', 'bagRelic'];
+const PORTAL_TINT = { realm: '#ffffff', hearth: '#ffd98a', grotto: '#c99a6a', glimmer: '#ffb0f0', ossuary: '#9fd8c8', castle: '#ff8a7a' };
+
+function figure(e, sprite, size, now, tint) {
+  const moving = e.moving, step = Math.sin(e.walk * 1.6);
+  // Face the way it shoots, or else the way it walks on screen.
+  const c = Math.cos(view.yaw), s = Math.sin(view.yaw), side = (e.dx ?? 0) * c + (e.dy ?? 0) * s;
+  if (now - (e.firedAt ?? -1e9) < 400 && e.aim !== undefined) e.face = Math.cos(e.aim - view.yaw) < 0 ? -1 : 1; else if (Math.abs(side) > 0.001) e.face = side < 0 ? -1 : 1;
+  view.shadow(e.x, e.y, size * 0.95);
+  const lunge = now - (e.firedAt ?? -1e9) < 120 ? 0.12 * e.face : 0;
+  view.stand(sprite, e.x, e.y, size, { flip: e.face < 0, lean: (moving ? step * 0.07 : 0) - lunge, hop: moving ? Math.abs(step) * 0.1 * size : 0, flash: Math.max(e.flash ?? 0, e.fx & FX.INVULN ? 0.35 : 0), tint });
+}
+function label(g, text, x, y, color, size = 13) { g.font = `bold ${size}px "Trebuchet MS", sans-serif`; g.lineWidth = 3; g.strokeStyle = '#17131f'; g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y); }
+
+let last = performance.now(), mapAt = 0, mapBig = 0;
+export function draw(now) {
+  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  if (!world) return;
+  if (keys.has('KeyQ')) view.yaw -= dt * 2.2; if (keys.has('KeyE')) view.yaw += dt * 2.2;
+  const f = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0), r = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
+  const c = Math.cos(view.yaw), s = Math.sin(view.yaw), [ax, ay] = view.pick(mouse.x, mouse.y), angle = Math.atan2(ay - world.y, ax - world.x);
+  const ox = world.x, oy = world.y;
+  const packet = world.update(now, dt, { mx: f * c - r * s, my: f * s + r * c, fire: mouse.down || auto, angle });
+  if (packet && ws?.readyState === 1) { ws.send(packet); up += packet.length; }
+  if (mouse.skill) skill();
+  world.dx = world.x - ox; world.dy = world.y - oy; world.aim = angle;
+
+  const W = world, t = W.t, g = view.g; view.begin(W.x, W.y, now / 1000, dt);
+  W.map.beacons.forEach((b, i) => { if (Math.hypot(b.x - W.x, b.y - W.y) < VIEW_R) { view.shadow(b.x, b.y, 1.6); view.stand('beacon', b.x, b.y, 2.2, { tint: W.on[i] ? '#ffffff' : '#70707f' }); } });
+  for (const b of W.bombs) { const k = Math.min(1, (t - b.t) / b.a.life); if (k < 0) continue; if (k < 1) { view.disc(b.x, b.y, b.a.radius, b.a.color, 0.22); view.disc(b.x, b.y, b.a.radius * k, b.a.color, 0.3); } else view.disc(b.x, b.y, b.a.radius * 1.1, '#ffffff', 0.5); }
+  let near = null, nd = 2.6;
+  const people = [];
+  for (const e of W.ents.values()) {
+    if (e.id === W.you) continue;
+    if (e.kind === KIND.ENEMY) { figure(e, e.def.sprite ?? e.def.key, e.def.size, now, e.def.tint); people.push(e); }
+    else if (e.kind === KIND.PLAYER) { e.aim = e.fire === 255 ? e.aim : e.fire / 256 * Math.PI * 2; figure(e, CLASS_KEYS[e.type], 1, now); people.push(e); }
+    else if (e.kind === KIND.PORTAL) { const d = (e.x - W.x) ** 2 + (e.y - W.y) ** 2; if (d < nd) { nd = d; near = e; } view.shadow(e.x, e.y, 1.6); view.stand('portal', e.x, e.y, 1.7 + Math.sin(now / 300) * 0.05, { tint: PORTAL_TINT[PORTAL_KEYS[e.type]] }); people.push(e); }
+    else { view.shadow(e.x, e.y, 0.7); view.stand(BAGS[e.type], e.x, e.y, 0.7 + (e.type === 3 ? Math.sin(now / 150) * 0.06 : 0)); }
+  }
+  W.moving = f || r; figure(W, cls, 1, now);
+  portal = near; ui.prompt(near);
+  for (const q of W.shots) view.shot(q.sprite, q.px, q.py, q.size * 1.35, q.sprite === 'star' || q.sprite === 'rockshot' ? now / 120 : q.g, q.color);
+  for (const v of W.vfx) {
+    const k = (now - v.at) / 700, col = { [VFX.HEAL]: '#8ff08a', [VFX.BUFF]: '#ffc04a', [VFX.TELEPORT]: '#8fdcff', [VFX.LEVEL]: '#ffe27a', [VFX.DEATH]: '#e8e0ff' }[v.type] ?? '#ffffff';
+    if (v.type === VFX.HEAL || v.type === VFX.BUFF) view.disc(v.x, v.y, v.r * Math.min(1, k * 2.5), col, 0.3 * (1 - k));
+    const n = v.type === VFX.DEATH ? 9 : 14; for (let i = 0; i < n; i++) { const a = i * 2.4, d = v.r * k * (v.type === VFX.DEATH ? 0.9 : 1) * (0.6 + (i % 3) * 0.25); view.spark(v.x + Math.cos(a) * d, v.y + Math.sin(a) * d, 0.3 + k * (1 + (i % 4) * 0.4), 0.14, col, 1 - k); }
+  }
+  view.end();
+
+  g.setTransform(view.ratio, 0, 0, view.ratio, 0, 0); g.clearRect(0, 0, view.w, view.h); g.textAlign = 'center'; g.lineJoin = 'round';
+  const health = (x, y, hp, wide, col) => { g.fillStyle = '#17131f'; g.fillRect(x - wide / 2 - 1, y - 1, wide + 2, 6); g.fillStyle = col; g.fillRect(x - wide / 2, y, wide * hp, 4); };
+  const status = (fx, x, y) => { let i = 0; for (const [bit, n] of Object.entries(FX_NAMES)) if (fx & bit) label(g, n, x, y - 12 * i++, bit < 4 || bit === '1024' ? '#a8f0a0' : '#ffb08a', 10); };
+  for (const e of people) {
+    const [x, y] = view.project(e.x, e.y);
+    if (e.kind === KIND.PORTAL) label(g, e.name, x, y + 16, '#e8d8ff');
+    else {
+      if (e.hp < 1) health(x, y + 6, e.hp, 26 * (e.def?.size ?? 1), e.kind === KIND.PLAYER ? '#6fdc6a' : '#e85a4a');
+      if (e.kind === KIND.PLAYER) label(g, e.name, x, y + 23, '#ffe9a8', 12);
+      if (e.fx) { const [, y2] = view.project(e.x, e.y, 1.5 * (e.def?.size ?? 1)); status(e.fx, x, y2 - 4); }
+    }
+  }
+  const me = view.project(W.x, W.y), mx = stats.max?.[0] ?? 1; health(me[0], me[1] + 6, Math.min(1, W.hp / mx), 34, W.hp / mx < 0.35 ? '#ff5a3a' : '#6fdc6a'); status(W.fx, me[0], view.project(W.x, W.y, 1.6)[1] - 4);
+  for (const e of [...people, W.ents.get(W.you)]) if (e?.said && now - e.saidAt < 5000) { const p = e.id === W.you ? W : e, [x, y] = view.project(p.x, p.y, 2); label(g, e.said.length > 48 ? `${e.said.slice(0, 47)}…` : e.said, x, y, '#ffffff', 13); }
+  for (const d of W.texts) { const k = (now - d.at) / 900, [x, y] = view.project(d.x, d.y, d.z + k); g.globalAlpha = Math.min(1, 2 - k * 2); label(g, d.text, x, y, d.color, 15); } g.globalAlpha = 1;
+  if (quest) {
+    const live = W.ents.get(quest.id), qx = live?.x ?? quest.x, qy = live?.y ?? quest.y, dist = Math.hypot(qx - W.x, qy - W.y);
+    if (dist > 11) {
+      const a = Math.atan2(qy - W.y, qx - W.x) - view.yaw, R = Math.min(view.w, view.h) * 0.33, x = view.w / 2 + Math.cos(a) * R, y = view.h / 2 + Math.sin(a) * R * 0.8;
+      g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = '#ff5a4a'; g.strokeStyle = '#17131f'; g.lineWidth = 3; g.beginPath(); g.moveTo(14, 0); g.lineTo(-8, -9); g.lineTo(-3, 0); g.lineTo(-8, 9); g.closePath(); g.stroke(); g.fill(); g.restore();
+      label(g, `${quest.name}, ${Math.round(dist)} tiles`, x, y + 24, '#ffd0c4', 12);
+    }
+  }
+  if (stats.max && W.hp / mx < 0.35 && W.hp > 0 && !W.safe) { const v = g.createRadialGradient(view.w / 2, view.h / 2, view.h * 0.35, view.w / 2, view.h / 2, view.h * 0.75); v.addColorStop(0, 'rgba(190,30,30,0)'); v.addColorStop(1, `rgba(190,30,30,${0.35 + Math.sin(now / 160) * 0.1})`); g.fillStyle = v; g.fillRect(0, 0, view.w, view.h); }
+
+  ui.vitals(W.hp, W.mp); ui.countdown(t);
+  if (now - mapAt > 100) { mapAt = now; ui.drawMap(false, view.yaw, quest); const v = W.map.vault; ui.setVaultNear(!!v && Math.hypot(v.x - W.x, v.y - W.y) < 2.9); }
+  if (!$('#bigMap').hidden && now - mapBig > 400) { mapBig = now; ui.drawMap(true, 0, quest); }
+}
+// Small window for tests and debugging.
+window.game = { draw, get world() { return world; }, get stats() { return stats; }, get traffic() { return { down, up }; }, send, view, mouse, keys, paused: false };
+function loop(now) { if (!window.game.paused) draw(now); requestAnimationFrame(loop); }
+connect(); requestAnimationFrame(loop);

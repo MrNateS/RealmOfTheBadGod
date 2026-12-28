@@ -26,7 +26,7 @@ export class World {
     this.emptySince = game.now; this.score = 0; this.closing = 0; this.closed = false; this.timers = [];
     this.beaconOn = this.map.beacons.map((b) => b.biome === 0);
     this.wards = 0; this.active = new Set(); this.steps = 0;
-    this.safe = kind === 'nexus';
+    this.safe = kind === 'hearth';
     this.populate();
   }
 
@@ -376,7 +376,7 @@ export class World {
         }
       }
     } else if (def.role === 'boss' && !def.ward) {
-      this.after(1500, () => this.spawnPortal('nexus', e.x, e.y + 2, 'Way out', 0, { exit: true }));
+      this.after(1500, () => this.spawnPortal('hearth', e.x, e.y + 2, 'Way out', 0, { exit: true }));
       if (this.kind === 'castle') this.game.announce('The Bad God has fallen. He will be back. He is petty like that.');
     }
   }
@@ -385,22 +385,22 @@ export class World {
     this.spawnPortal(key, near.x, near.y, DUNGEONS[key].name, 45000, { origin: { world: this, x: near.x, y: near.y } });
   }
   rollLoot(def, p, x, y) {
-    const items = []; let color = BAG.BROWN;
+    const items = []; let color = BAG.PLAIN;
     const up = (c) => { color = Math.max(color, c); };
     for (const l of def.loot) {
       if (Math.random() >= l.p) continue;
       if (l.heal) items.push(Math.random() < 0.6 ? HP_POT : MP_POT);
-      else if (l.pot) { items.push(STAT_POTS[l.pot === 'any' ? pick(STAT_KEYS) : l.pot]); up(BAG.BLUE); }
-      else if (l.ut) { items.push(UT[l.ut]); up(BAG.WHITE); }
+      else if (l.pot) { items.push(STAT_POTS[l.pot === 'any' ? pick(STAT_KEYS) : l.pot]); up(BAG.ESSENCE); }
+      else if (l.ut) { items.push(UT[l.ut]); up(BAG.RELIC); }
       else {
         const cls = CLASSES[p.cls], kind = Math.random() < 0.55 ? pick([cls.weapon, cls.ability, cls.armor, 'ring']) : pick(GEAR_KINDS);
         let tier = l.gear[0] + Math.floor(Math.random() * (l.gear[1] - l.gear[0] + 1));
         if (['spell', 'tome', 'helm', 'ring'].includes(kind)) tier = tier >> 1;
         const id = byKind(kind, tier);
-        items.push(id); if (l.gear[1] >= 3) up(BAG.PURPLE);
+        items.push(id); if (l.gear[1] >= 3) up(BAG.FINE);
       }
     }
-    if (items.length) this.spawnBag(items, x, y, color, color === BAG.BROWN ? null : p.account.id);
+    if (items.length) this.spawnBag(items, x, y, color, color === BAG.PLAIN ? null : p.account.id);
   }
 
   // --------------------------------------------------------------- network ---

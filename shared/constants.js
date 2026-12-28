@@ -17,15 +17,15 @@ export const KIND = { PLAYER: 0, ENEMY: 1, PORTAL: 2, BAG: 3 };
 
 // Status effects, one bit each.
 export const FX = {
-  SPEEDY: 1, BERSERK: 2, SLOWED: 4, WEAK: 8, QUIET: 16, PARALYZED: 32,
+  SWIFT: 1, FRENZY: 2, SLOWED: 4, WEAK: 8, QUIET: 16, PARALYZED: 32,
   DAZED: 64, SICK: 128, BROKEN: 256, INVULN: 512, HEALING: 1024, COMBAT: 2048,
 };
 export const FX_NAMES = {
-  1: 'Speedy', 2: 'Berserk', 4: 'Slowed', 8: 'Weak', 16: 'Quiet', 32: 'Paralyzed',
+  1: 'Swift', 2: 'Frenzied', 4: 'Slowed', 8: 'Weak', 16: 'Quiet', 32: 'Paralyzed',
   64: 'Dazed', 128: 'Sick', 256: 'Armor broken', 1024: 'Healing',
 };
 
 // One-off visual events.
 export const VFX = { HEAL: 1, BUFF: 2, BLAST: 3, TELEPORT: 4, LEVEL: 5, DEATH: 6 };
 
-export const BAG = { BROWN: 0, PURPLE: 1, BLUE: 2, WHITE: 3 };
+export const BAG = { PLAIN: 0, FINE: 1, ESSENCE: 2, RELIC: 3 };

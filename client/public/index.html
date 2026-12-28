@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Realm of the Bad God</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<canvas id="view"></canvas>
+<canvas id="overlay"></canvas>
+
+<div id="hud" hidden>
+  <div id="boss" hidden><b></b><div class="bar"><i></i></div></div>
+  <div id="place"><b id="where"></b><div class="bar" id="score"><i></i></div><small id="scoreText"></small></div>
+  <div id="mapBox"><canvas id="map" width="190" height="190"></canvas><button id="mapBtn">Full map (M)</button></div>
+  <div id="chat"><div id="log" aria-live="polite"></div><input id="say" maxlength="140" placeholder="Enter to chat" aria-label="Chat"></div>
+  <button id="prompt" hidden></button>
+  <div id="loot" class="tray" hidden><h3>On the ground</h3><div class="slots" id="bagSlots"></div></div>
+  <div id="vault" class="tray" hidden><h3>Vault</h3><div class="slots" id="vaultSlots"></div></div>
+  <div id="dock">
+    <div id="vitals">
+      <div id="who"></div>
+      <div class="bar hp"><i></i><span></span></div>
+      <div class="bar mp"><i></i><span></span></div>
+      <div class="bar xp"><i></i><span></span></div>
+    </div>
+    <div class="slots" id="equipSlots"></div>
+    <div class="slots" id="invSlots"></div>
+    <div id="quick">
+      <button data-pot="hp"><img alt=""><b></b><small>F</small></button>
+      <button data-pot="mp"><img alt=""><b></b><small>V</small></button>
+      <button id="home">Hearth<small>H</small></button>
+    </div>
+    <dl id="stats"></dl>
+  </div>
+</div>
+<div id="tip" hidden></div>
+<div id="bigMap" hidden><canvas width="640" height="640"></canvas><p>Click a lit beacon to travel there. Press M to close.</p></div>
+<main id="screen"></main>
+<script type="module" src="bundle.js"></script>
+</html>

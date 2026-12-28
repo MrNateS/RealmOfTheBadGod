@@ -36,7 +36,7 @@ export const HP_POT = add({ kind: 'potion', name: 'Health Potion', heal: 100, de
 export const MP_POT = add({ kind: 'potion', name: 'Magic Potion', mana: 100, desc: 'Restores 100 magic.' });
 export const STAT_POTS = {};
 for (const [i, s, name] of [[0, 'hp', 'Life'], [1, 'mp', 'Mana'], [2, 'att', 'Attack'], [3, 'def', 'Defense'], [4, 'spd', 'Speed'], [5, 'dex', 'Dexterity'], [6, 'vit', 'Vitality'], [7, 'wis', 'Wisdom']])
-  STAT_POTS[s] = add({ kind: 'potion', name: `Potion of ${name}`, stat: i, amount: i < 2 ? 5 : 1, desc: `Permanently raises ${name.toLowerCase()} by ${i < 2 ? 5 : 1}, up to your class limit.` });
+  STAT_POTS[s] = add({ kind: 'potion', name: `Essence of ${name}`, stat: i, amount: i < 2 ? 5 : 1, desc: `Permanently raises ${name.toLowerCase()} by ${i < 2 ? 5 : 1}, up to your class limit.` });
 
 // Rare untiered items with unusual behavior instead of plain upgrades.
 export const UT = {
@@ -64,7 +64,7 @@ export function describe(item) {
   }
   if (item.spell) out.push(`${item.spell.n} bolts of ${item.spell.min} to ${item.spell.max} damage at the cursor`);
   if (item.heal && item.radius) out.push(`Heals ${item.heal} within ${item.radius.toFixed(1)} tiles`);
-  if (item.buffMs) out.push(`Speedy and Berserk for ${(item.buffMs / 1000).toFixed(1)} seconds within ${item.radius.toFixed(1)} tiles`);
+  if (item.buffMs) out.push(`Swift and Frenzied for ${(item.buffMs / 1000).toFixed(1)} seconds within ${item.radius.toFixed(1)} tiles`);
   if (item.mp) out.push(`Costs ${item.mp} magic`);
   for (const [k, v] of Object.entries(item.bonus ?? {})) if (v) out.push(`+${v} ${k.toUpperCase()}`);
   if (item.desc) out.push(item.desc);

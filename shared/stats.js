@@ -8,23 +8,23 @@ export const CLASSES = {
   wizard: {
     name: 'Wizard', weapon: 'staff', ability: 'spell', armor: 'robe',
     blurb: 'Long range and high damage, but fragile.',
-    base: [100, 100, 12, 0, 10, 15, 12, 12],
-    at20: [575, 290, 50, 5, 35, 50, 25, 42],
-    cap: [670, 385, 75, 25, 50, 75, 40, 60],
+    base: [110, 110, 13, 0, 11, 14, 11, 13],
+    at20: [540, 310, 52, 4, 36, 48, 24, 44],
+    cap: [640, 410, 74, 24, 52, 72, 42, 64],
   },
   priest: {
     name: 'Priest', weapon: 'wand', ability: 'tome', armor: 'robe',
     blurb: 'Heals everyone nearby. Safe range, lower damage.',
-    base: [100, 100, 12, 0, 12, 12, 10, 15],
-    at20: [575, 290, 36, 5, 40, 40, 25, 55],
-    cap: [670, 385, 50, 25, 55, 55, 40, 75],
+    base: [115, 115, 11, 0, 12, 12, 11, 15],
+    at20: [560, 320, 38, 6, 42, 38, 28, 54],
+    cap: [660, 420, 54, 26, 58, 54, 44, 76],
   },
   warrior: {
     name: 'Warrior', weapon: 'sword', ability: 'helm', armor: 'heavy',
     blurb: 'Fights up close and speeds up the whole group.',
-    base: [200, 100, 15, 0, 7, 10, 10, 10],
-    at20: [675, 200, 50, 8, 35, 35, 50, 32],
-    cap: [770, 252, 75, 25, 50, 50, 75, 50],
+    base: [190, 90, 14, 1, 8, 10, 12, 9],
+    at20: [690, 190, 52, 10, 34, 34, 48, 28],
+    cap: [800, 260, 74, 30, 48, 52, 72, 46],
   },
 };
 export const CLASS_KEYS = Object.keys(CLASSES);
@@ -38,18 +38,18 @@ export const xpForLevel = (level) => 50 + (level - 1) * 100;
 /** Experience past level 20 that makes one point of fame. */
 export const XP_PER_FAME = 400;
 
-export const damageMult = (att, fx = 0) => (fx & FX.WEAK ? 0.5 : 0.5 + att / 50);
+export const damageMult = (att, fx = 0) => (fx & FX.WEAK ? 0.5 : 0.55 + att / 55);
 export function moveSpeed(spd, fx = 0) {
   if (fx & FX.PARALYZED) return 0;
-  const s = fx & FX.SLOWED ? 4 : 4 + 5.6 * (spd / 75);
-  return fx & FX.SPEEDY ? s * 1.5 : s;
+  const s = fx & FX.SLOWED ? 4.2 : 4.2 + 0.07 * spd;
+  return fx & FX.SWIFT ? s * 1.5 : s;
 }
 export function attackRate(dex, fx = 0) {
-  const r = fx & FX.DAZED ? 1.5 : 1.5 + 6.5 * (dex / 75);
-  return fx & FX.BERSERK ? r * 1.25 : r;
+  const r = fx & FX.DAZED ? 1.6 : 1.6 + 0.08 * dex;
+  return fx & FX.FRENZY ? r * 1.25 : r;
 }
-export const hpRegen = (vit) => 1 + 0.24 * vit;
-export const mpRegen = (wis) => 0.5 + 0.12 * wis;
+export const hpRegen = (vit) => 1.5 + 0.2 * vit;
+export const mpRegen = (wis) => 1 + 0.11 * wis;
 export function damageTaken(raw, def, pierce, fx = 0) {
   if (pierce || fx & FX.BROKEN) return raw;
   return Math.max(Math.ceil(raw * 0.1), raw - def);

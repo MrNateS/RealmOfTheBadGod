@@ -6,14 +6,14 @@ import { dist2 } from '../shared/util.js';
 import { readInput } from '../shared/protocol.js';
 
 const REALM_NAMES = ['Ashfall', 'Brindle', 'Cinderwick', 'Dunmere', 'Eventide', 'Farrow', 'Gloam', 'Hollowmere'];
-const NEXUS_CAP = 70, DUNGEON_CAP = 40, MAX_REALMS = 8;
+const HEARTH_CAP = 70, DUNGEON_CAP = 40, MAX_REALMS = 8;
 const seed = () => Math.floor(Math.random() * 0xffffffff) >>> 0;
 
 export class Game {
   constructor(store) {
     this.store = store; this.t0 = performance.now(); this.now = 0; this.steps = 0;
-    this.worlds = new Set(); this.nexuses = []; this.realms = []; this.byAccount = new Map(); this.tickMs = [];
-    this.addNexus(); this.addRealm();
+    this.worlds = new Set(); this.hearths = []; this.realms = []; this.byAccount = new Map(); this.tickMs = [];
+    this.addHearth(); this.addRealm();
   }
   clock() { return Math.floor(performance.now() - this.t0); }
   start() {
@@ -41,7 +41,7 @@ export class Game {
 
   // -------------------------------------------------------------- worlds ---
   add(w) { this.worlds.add(w); return w; }
-  addNexus() { const w = this.add(new World(this, 'nexus', 1, { name: 'Nexus' })); this.nexuses.push(w); if (this.realms.length) this.syncPortals(); return w; }
+  addHearth() { const w = this.add(new World(this, 'hearth', 1, { name: 'The Hearth' })); this.hearths.push(w); if (this.realms.length) this.syncPortals(); return w; }
   addRealm() {
     const free = REALM_NAMES.filter((n) => !this.realms.some((r) => r.name === n));
     const r = this.add(new World(this, 'realm', seed(), { name: free[Math.floor(Math.random() * free.length)] ?? 'Beyond' }));
@@ -49,7 +49,7 @@ export class Game {
     r.slot = slot ?? 0; this.realms.push(r); this.syncPortals(); return r;
   }
   syncPortals() {
-    for (const n of this.nexuses) {
+    for (const n of this.hearths) {
       for (const p of n.portals.values()) if (!this.realms.includes(p.target)) n.removeEnt(p);
       for (const r of this.realms) {
         const label = r.closing ? `${r.name} (closing)` : `${r.name} (${r.players.size}/${REALM_CAP})`;
@@ -67,7 +67,7 @@ export class Game {
     if (idle) this.dropRealm(idle);
     for (const w of this.worlds) {
       if (w.players.size || w.kind === 'realm') continue;
-      if (w.kind === 'nexus') { if (this.nexuses.length > 1 && w !== this.nexuses[0] && this.now - w.emptySince > 60000) { this.nexuses.splice(this.nexuses.indexOf(w), 1); this.worlds.delete(w); } }
+      if (w.kind === 'hearth') { if (this.hearths.length > 1 && w !== this.hearths[0] && this.now - w.emptySince > 60000) { this.hearths.splice(this.hearths.indexOf(w), 1); this.worlds.delete(w); } }
       else if (this.now - w.emptySince > 15000 && !(w.entry && !w.entry.gone)) this.worlds.delete(w);
     }
     this.syncPortals();
@@ -83,8 +83,8 @@ export class Game {
     this.dropRealm(realm);
   }
   announce(text) { for (const w of this.worlds) w.broadcast({ t: 'chat', kind: 'info', text }); }
-  toNexus(p) {
-    let n = this.nexuses.find((w) => w.players.size < NEXUS_CAP); n ??= this.addNexus();
+  toHearth(p) {
+    let n = this.hearths.find((w) => w.players.size < HEARTH_CAP); n ??= this.addHearth();
     p.enter(n, n.map.spawn.x + Math.random() * 3 - 1.5, n.map.spawn.y + Math.random() * 2 - 1); p.save();
   }
   enterPortal(p, id) {
@@ -100,7 +100,7 @@ export class Game {
     if (o.exit) {
       const back = w.origin;
       if (back && this.worlds.has(back.world) && !back.world.closing && back.world.players.size < REALM_CAP) return p.enter(back.world, back.x, back.y);
-      return this.toNexus(p);
+      return this.toHearth(p);
     }
     if (!o.inside || !this.worlds.has(o.inside)) { o.inside = this.add(new World(this, o.key, seed(), { origin: o.origin })); o.inside.entry = o; }
     if (o.inside.players.size >= DUNGEON_CAP) return p.send({ t: 'chat', kind: 'info', text: 'That dungeon is full.' });
@@ -158,7 +158,7 @@ export class Game {
       case 'pot': return p.quick(m.k);
       case 'ability': return p.ability(m.x, m.y);
       case 'enter': return this.enterPortal(p, m.id);
-      case 'nexus': if (p.world.kind !== 'nexus') this.toNexus(p); return;
+      case 'hearth': if (p.world.kind !== 'hearth') this.toHearth(p); return;
       case 'travel': return p.travel(m.i);
       case 'chat': return p.chat(m.text);
       case 'quit': this.quit(c); return this.lobby(c);
@@ -169,7 +169,7 @@ export class Game {
     const row = this.store.chars(c.account).find((x) => x.id === id);
     if (!row) return;
     c.player = new Player(this, c.ws, c.account, row);
-    this.toNexus(c.player);
+    this.toHearth(c.player);
   }
   /** Called after death: the connection goes back to choosing a character. */
   release(p) { const c = this.byAccount.get(p.account.id); if (c?.player === p) c.player = null; }

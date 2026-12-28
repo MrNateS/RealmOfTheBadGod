@@ -59,12 +59,13 @@ function realm(seed) {
     const i = y * S + x;
     if (edge < 8 || r > 0.88) m.tiles[i] = T.DEEP;
     else if (r > 0.845) m.tiles[i] = T.SHALLOW;
-    else if (r > 0.76) m.tiles[i] = T.SAND;
+    // The beach is widest in the south, where new players land.
+    else if (r > 0.76 - Math.max(0, ny - 0.4) * 0.45) m.tiles[i] = T.SAND;
     else m.tiles[i] = biomeAt(x, y);
   }
 
   // One beacon per biome, snapped to the nearest ground of that kind.
-  const want = [[0.5, 0.9], [0.52, 0.76], [0.4, 0.58], [0.6, 0.41], [0.33, 0.24], [0.67, 0.24]];
+  const want = [[0.5, 0.9], [0.52, 0.72], [0.4, 0.58], [0.6, 0.41], [0.33, 0.24], [0.67, 0.24]];
   BIOMES.forEach((b, k) => {
     const tile = T[b.tile], wx = Math.floor(want[k][0] * S), wy = Math.floor(want[k][1] * S);
     let best = 1e9, bx = wx, by = wy;
@@ -185,7 +186,7 @@ function castle() {
   return finish(m);
 }
 
-function nexus() {
+function hearth() {
   const m = blank(48, 48);
   for (let y = 6; y < 42; y++) for (let x = 6; x < 42; x++) m.tiles[y * m.w + x] = T.LAWN;
   for (let y = 6; y < 42; y++) for (let x = 20; x < 28; x++) m.tiles[y * m.w + x] = T.STONE;
@@ -203,7 +204,7 @@ function nexus() {
 
 export function generate(kind, seed) {
   if (kind === 'realm') return realm(seed);
-  if (kind === 'nexus') return nexus();
+  if (kind === 'hearth') return hearth();
   if (kind === 'castle') return castle();
   return dungeon(seed, kind);
 }

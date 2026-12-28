@@ -61,7 +61,7 @@ function setup() {
 }
 test('a new player reaches the realm and sees frames', () => {
   const { game, run, join } = setup(), a = join('wizard', 'Tester');
-  assert.equal(a.last('world').kind, 'nexus');
+  assert.equal(a.last('world').kind, 'hearth');
   run(500);
   const portal = [...a.p.world.portals.values()][0];
   a.p.x = portal.x; a.p.y = portal.y + 1; a.say({ t: 'enter', id: portal.id });

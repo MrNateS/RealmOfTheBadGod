@@ -38,7 +38,7 @@ export class Player {
   }
   sendStats() {
     const { level, xp, fameXp, base, max } = this;
-    this.send({ t: 'stats', level, xp, next: xpForLevel(level), fame: Math.floor(fameXp / XP_PER_FAME), account: this.account.fame, base, max });
+    this.send({ t: 'stats', cls: this.cls, level, xp, next: xpForLevel(level), fame: Math.floor(fameXp / XP_PER_FAME), account: this.account.fame, base, max });
   }
   sendInv() { this.send({ t: 'inv', equip: this.equip, inv: this.inv, hpPots: this.hpPots, mpPots: this.mpPots, vault: this.world?.map.vault ? this.account.vault : undefined }); }
 
@@ -196,7 +196,7 @@ export class Player {
       for (const p of w.playersNear(this.x, this.y, it.radius)) p.heal(it.heal * wis);
       w.vfx(VFX.HEAL, this.x, this.y, it.radius);
     } else if (it.buffMs) {
-      for (const p of w.playersNear(this.x, this.y, it.radius)) { p.addFx(FX.SPEEDY, it.buffMs); p.addFx(FX.BERSERK, it.buffMs); }
+      for (const p of w.playersNear(this.x, this.y, it.radius)) { p.addFx(FX.SWIFT, it.buffMs); p.addFx(FX.FRENZY, it.buffMs); }
       w.vfx(VFX.BUFF, this.x, this.y, it.radius);
     }
   }
@@ -251,10 +251,10 @@ export class Player {
   drop(ref) {
     const a = this.box(ref); if (!a || (a.k !== 'i' && a.k !== 'e') || a.list[a.i] === null) return;
     const id = a.list[a.i];
-    if (this.world.safe) return this.send({ t: 'chat', kind: 'info', text: 'You cannot drop items in the Nexus.' });
+    if (this.world.safe) return this.send({ t: 'chat', kind: 'info', text: 'You cannot drop items at the Hearth.' });
     a.list[a.i] = null;
     const rare = !ITEMS[id].tier && ITEMS[id].kind !== 'potion' && ITEMS[id].tier !== 0;
-    this.world.spawnBag([id], this.x, this.y, rare ? BAG.WHITE : BAG.BROWN, rare ? this.account.id : null);
+    this.world.spawnBag([id], this.x, this.y, rare ? BAG.RELIC : BAG.PLAIN, rare ? this.account.id : null);
     this.moved(a);
   }
   travel(i) {
