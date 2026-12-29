@@ -13,6 +13,9 @@ const PUBLIC = fileURLToPath(new URL('../client/public/', import.meta.url)), PAC
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 const LIVE = process.env.NODE_ENV === 'production';
 const PORT = Number(process.env.PORT) || 3000, MAX_CLIENTS = Number(process.env.MAX_CLIENTS) || 700;
+// STORE_KEY: saves live in the save store on the web host, and whatever DATABASE_URL has is brought there once.
+// Until the store has answered, this server does not call itself healthy, so Render keeps the version before it running.
+const STORE = process.env.STORE_KEY?.trim() ? { url: process.env.STORE_URL || 'https://lfp.games/rad-deity-saves/', key: process.env.STORE_KEY.trim() } : null;
 const files = new Map();
 
 /** The page. A live server sends the copies that the build packed; in development the files are packed as they are asked for. */
@@ -47,7 +50,7 @@ async function song(req, res, path) {
 }
 const http = createServer(async (req, res) => {
   const { pathname: url, searchParams } = new URL(req.url, 'http://x');
-  if (url === '/health') { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify(game?.health() ?? { starting: true })); }
+  if (url === '/health') { if (!game && STORE) res.statusCode = 503; res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify(game?.health() ?? { starting: true })); }
   if (/^\/radio\/[a-z0-9-]+\.webm$/.test(url)) return song(req, res, join(PUBLIC, url));
   const f = await asset(normalize(url === '/' ? '/index.html' : url)).catch((err) => { console.error('could not serve', url, err.message); return null; });
   if (!f) { res.statusCode = 404; return res.end('Not found'); }
@@ -72,7 +75,7 @@ setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) ws.terminate(
 // Answer the door first: the page is on its way to the first visitor while the world is still being made.
 let game = null;
 http.listen(PORT, () => console.log(`Domain of the Rad Deity is running at http://localhost:${PORT}`));
-// DATABASE_URL: Postgres. Without it, saves go to a file on this computer.
-const ready = new Store({ url: process.env.DATABASE_URL, file: process.env.DB_FILE || fileURLToPath(new URL('../data/saves.jsonl', import.meta.url)), secret: process.env.SAVE_SECRET }).open()
+// Without STORE_KEY, DATABASE_URL is the Postgres for saves. Without both, saves go to a file on this computer.
+const ready = new Store({ store: STORE, url: process.env.DATABASE_URL, file: process.env.DB_FILE || fileURLToPath(new URL('../data/saves.jsonl', import.meta.url)), secret: process.env.SAVE_SECRET }).open()
   .then((store) => { game = new Game(store, { ai: Number(process.env.AI_PLAYERS ?? 18), wait: true }); game.start(); });
-for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, async () => { http.close(); await ready; await game.stop(); setTimeout(() => process.exit(0), 200); });
+for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, async () => { http.close(); if (game) await game.stop(); setTimeout(() => process.exit(0), 200); });

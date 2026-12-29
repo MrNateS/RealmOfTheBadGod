@@ -18,7 +18,10 @@ export const blank = (id, name = null) => ({ id, v: 0, name, fame: 0, vault: Arr
 
 export class Store {
   constructor(opts = {}) { this.db = new Database(opts); this.secret = opts.secret; this.top = []; }
-  async open() { await this.db.open(); this.top = (await this.db.get('legends').catch(() => null))?.list ?? []; return this; }
+  async open() { await this.db.open(); 
+    // Not skipped on an error, or the next death would replace the whole list.
+    for (;;) try { this.top = (await this.db.get('legends'))?.list ?? []; return this; } catch (err) { console.error('could not read the legends, trying again:', err.message); await new Promise((r) => setTimeout(r, 2000)); }
+  }
 
   sign(body) { return createHmac('sha256', this.secret).update(body).digest('base64url'); }
   seal(a) { if (!this.secret) return null; const body = Buffer.from(JSON.stringify({ k: a.id, d: this.doc(a) })).toString('base64url'); return `${body}.${this.sign(body)}`; }

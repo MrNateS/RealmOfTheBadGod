@@ -68,9 +68,13 @@ Players download songs from a free Cloudflare Pages site, `rad-deity-radio` (`MU
 
 ## Saves
 
-The game keeps its accounts in memory and writes changes in batches (`server/db.js`), to Postgres when `DATABASE_URL` is set and otherwise to one local file. Each browser also keeps a signed copy of its own account. If the database is ever lost, the game restores the account from that copy; the signature stops anyone from editing it.
+The game keeps its accounts in memory and writes changes in batches (`server/db.js`). With `STORE_KEY` set they go to the save store, otherwise to Postgres when `DATABASE_URL` is set, and otherwise to one local file. Each browser also keeps a signed copy of its own account. If the saves are ever lost, the game restores the account from that copy; the signature stops anyone from editing it.
 
-`render.yaml` describes the hosting: the game, its old address (`server/moved.js` forwards visitors and carries their saved account along; keep it, since the game's `SAVE_SECRET` is read from that service), and one free Postgres database. **Render deletes free databases about 30 days after they are created**, so replace it or upgrade before then. Keep `SAVE_SECRET` the same, or signed copies stop working.
+The save store (`tools/store/app.js`) is one file without packages that keeps everything in an SQLite file on any web host with Node.js 24 or newer. The live one is at https://lfp.games/rad-deity-saves/, in a folder of its own outside the website's folder. It makes its own key in `key.txt`, which goes into the game server's `STORE_KEY`. Requests are signed and count once, and it keeps a copy a day for a week in `copies/`. To restore one, stop the program, put the copy in place of `saves.db`, and start it.
+
+With both `STORE_KEY` and `DATABASE_URL` set, everything in that Postgres database is brought into the store at the first start, and at starts within an hour of it. For 5 minutes after such a start the game also looks in the old place, since the server that is being replaced may still save there. A higher version always wins, and nothing is written to the old database. It can be deleted afterwards. If the store does not answer at a start, the game waits for it, and `/health` answers 503 so that Render keeps the version before it running.
+
+`render.yaml` describes the hosting: the game, its old address (`server/moved.js` forwards visitors and carries their saved account along; keep it, since the game's `SAVE_SECRET` is read from that service), and the free Postgres database that held the saves at first, which **Render deletes on January 26, 2027**. Keep `SAVE_SECRET` the same, or signed copies stop working.
 
 `npm run build` also packs everything a live server needs into `dist/`: the page already compressed, and the server in one file. Three.js is included without the parts the game never uses (`tools/build.js`); if a new feature needs one of them, take it off that list.
 
@@ -84,8 +88,10 @@ The game keeps its accounts in memory and writes changes in batches (`server/db.
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | 3000 | Port to listen on |
-| `DATABASE_URL` | | Postgres address for saves |
-| `DB_FILE` | `data/saves.jsonl` | Save file used when there is no `DATABASE_URL` |
+| `STORE_KEY` | | Key of the save store. Without it, the store is not used |
+| `STORE_URL` | `https://lfp.games/rad-deity-saves/` | Address of the save store |
+| `DATABASE_URL` | | Postgres address for saves. With `STORE_KEY`, the old place they are brought from |
+| `DB_FILE` | `data/saves.jsonl` | Save file used when there is no `STORE_KEY` or `DATABASE_URL` |
 | `SAVE_SECRET` | | Signs the copies kept in browsers |
 | `AI_PLAYERS` | 18 | Most AI players at once, 0 for none |
 | `MAX_CLIENTS` | 700 | Connections allowed at once |
