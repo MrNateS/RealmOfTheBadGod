@@ -1,5 +1,7 @@
 // The radio. Each song is [title, seconds, page on freemusicarchive.org]; its file is public/radio/<station id>-<number>.webm.
 // Files are cached by browsers for good, so give a changed song a new file name. Run `npm run build` to refresh the credits page.
+// Where players download songs from, ending in a slash. The game server keeps a copy in case this host fails.
+export const MUSIC_HOST = globalThis.MUSIC_HOST_TEST ?? 'https://rad-deity-radio.pages.dev/';
 export const STATIONS = [
   { id: 'kaizanblu', name: 'KaizanBlu', license: 'CC BY 4.0', songs: [
     ['Chimera', 101.2, 'kaizanblu/macrocosm/chimera-1'],

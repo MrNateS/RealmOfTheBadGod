@@ -170,10 +170,10 @@ test('a finished realm closes and moves everyone to the castle', async () => {
   run(100); w.hurtEnemy(god, a.p, 500); assert.ok(god.hp < hp);
 });
 test('the radio is in step for everyone and has every song it lists', async () => {
-  const { STATIONS } = await import('../client/stations.js'), { existsSync } = await import('node:fs');
+  const { MUSIC_HOST, STATIONS } = await import('../client/stations.js'), { existsSync } = await import('node:fs');
   globalThis.addEventListener ??= () => {};
   const { playing } = await import('../client/radio.js');
-  assert.equal(STATIONS.length, 10);
+  assert.equal(STATIONS.length, 10); assert.match(MUSIC_HOST, /^https:.*\/$/);
   for (const s of STATIONS) {
     s.songs.forEach((_, i) => assert.ok(existsSync(new URL(`../client/public/radio/${s.id}-${i + 1}.webm`, import.meta.url)), `${s.id} ${i + 1}`));
     const total = s.songs.reduce((n, x) => n + x[1], 0);

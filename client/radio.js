@@ -1,6 +1,6 @@
 // Ten stations that play like real radio: what is on depends only on the clock,
 // so everyone tuned to a station hears the same moment and the server has nothing to do.
-import { STATIONS } from './stations.js';
+import { MUSIC_HOST, STATIONS } from './stations.js';
 
 const KEY = 'badgod.radio';
 const state = { on: true, station: 0, volume: 0.4 };
@@ -17,26 +17,39 @@ export function playing(station, seconds) {
   return { i: 0, at: 0 };
 }
 
-let audio = null, song = null, retry = 0, tries = 0, changed = () => {};
+let audio = null, song = null, retry = 0, tries = 0, changed = () => {}, loading = null, held = null;
+/** Fetch a whole song, about 1 MB: the music host cannot start one partway. Falls back to the game server. */
+async function load(file, signal) {
+  for (const base of new Set([MUSIC_HOST, 'radio/'])) {
+    try { const res = await fetch(base + file, { signal }); if (res.ok) return await res.blob(); } catch (err) { if (signal.aborted) throw err; }
+  }
+  throw new Error(`could not load ${file}`);
+}
 /** Join the current station in the middle of whatever it is playing. */
-function tune() {
-  clearTimeout(retry);
+async function tune() {
+  clearTimeout(retry); loading?.abort();
   if (!audio) return changed();
-  if (!state.on) { audio.pause(); audio.removeAttribute('src'); audio.load(); song = null; return changed(); }
-  const st = STATIONS[state.station], now = playing(st, Date.now() / 1000);
+  audio.pause(); audio.removeAttribute('src'); audio.load(); if (held) URL.revokeObjectURL(held); held = null;
+  if (!state.on) { song = null; return changed(); }
+  const st = STATIONS[state.station], now = playing(st, Date.now() / 1000), mine = loading = new AbortController();
   // A song that ended a moment before the clock says so moves on to the next one.
   if (st.songs[now.i][1] - now.at < 1.5) { now.i = (now.i + 1) % st.songs.length; now.at = 0; }
-  song = st.songs[now.i]; audio.src = `radio/${st.id}-${now.i + 1}.webm`; audio.volume = state.volume ** 2;
+  song = st.songs[now.i]; changed();
   const start = performance.now();
-  audio.onloadedmetadata = () => { tries = 0; const at = now.at + (performance.now() - start) / 1000; if (at > 1) audio.currentTime = Math.min(at, audio.duration - 0.5); };
-  audio.play().catch(() => { /* a newer choice replaced this one, or the error handler retries */ });
-  changed();
+  try {
+    const blob = await load(`${st.id}-${now.i + 1}.webm`, mine.signal);
+    if (mine.signal.aborted) return;
+    tries = 0; held = URL.createObjectURL(blob); audio.src = held; audio.volume = state.volume ** 2;
+    audio.onloadedmetadata = () => { const at = now.at + (performance.now() - start) / 1000; if (at > 1) audio.currentTime = Math.min(at, audio.duration - 0.5); };
+    audio.play().catch(() => { /* a newer choice replaced this one, or the error handler retries */ });
+  } catch { if (!mine.signal.aborted) again(); }
 }
+const again = () => { clearTimeout(retry); retry = setTimeout(tune, Math.min(60000, 3000 * 2 ** tries++)); };
 // Browsers only allow sound after the first click or key press.
 const begin = () => {
   if (audio) return;
   audio = new Audio(); audio.onended = tune;
-  audio.onerror = () => { if (state.on && audio.getAttribute('src')) retry = setTimeout(tune, Math.min(60000, 3000 * 2 ** tries++)); };
+  audio.onerror = () => { if (state.on && audio.getAttribute('src')) again(); };
   tune();
 };
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, begin, { once: true });

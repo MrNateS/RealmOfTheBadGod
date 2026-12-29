@@ -64,6 +64,8 @@ The songs are from the Free Music Archive under CC BY 4.0 or CC0. CC BY requires
 
     ffmpeg -i song.mp3 -map_metadata -1 -af loudnorm=I=-17:TP=-1.5:LRA=11,aresample=48000 -ac 2 -c:a libopus -b:a 48k client/public/radio/<station>-<number>.webm
 
+Players download songs from a free Cloudflare Pages site, `rad-deity-radio` (`MUSIC_HOST` in `client/stations.js`), so music does not use the game server's bandwidth. If that site fails, the game uses the copies in `client/public/radio/`. After adding a song, upload the whole folder there again, along with a `_headers` file that lets browsers keep songs for a year. Give a changed song a new file name. Pages cannot start a file partway, so the radio downloads each song whole, about 1 MB.
+
 ## Saves
 
 The game keeps its accounts in memory and writes changes in batches (`server/db.js`), to Postgres when `DATABASE_URL` is set and otherwise to one local file. Each browser also keeps a signed copy of its own account. If the database is ever lost, the game restores the account from that copy; the signature stops anyone from editing it.

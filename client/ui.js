@@ -199,7 +199,7 @@ export class UI {
     const body = el('div', { className: 'pages' }), bar = el('nav', { className: 'tabs', ariaLabel: 'Menu' });
     const show = (name) => { for (const x of [...bar.children, ...body.children]) x.classList.toggle('on', x.dataset.tab === name); for (const b of bar.children) b.ariaCurrent = b.dataset.tab === name ? 'page' : null; };
     for (const name of Object.keys(tabs)) if (tabs[name]) { const b = el('button', { textContent: name, onclick: () => show(name) }), page = el('section', { className: 'page' }, ...tabs[name]()); b.dataset.tab = page.dataset.tab = name; bar.append(b); body.append(page); }
-    kids.push(bar, body, el('footer', {}, el('span', { textContent: `Playing as ${m.name}. ${m.fame} fame, ${countStars(m.best)} stars. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 2.5.0.` }), el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })));
+    kids.push(bar, body, el('footer', {}, el('span', { textContent: `Playing as ${m.name}. ${m.fame} fame, ${countStars(m.best)} stars. ${m.online} online${m.ai ? `, plus ${m.ai} AI players, marked AI in the game` : ''}. Version 2.5.1.` }), el('a', { href: 'credits.html', target: '_blank', rel: 'noopener', textContent: 'Music credits' })));
     show('Play'); this.sheet(...kids);
   }
   death(m, back) {
